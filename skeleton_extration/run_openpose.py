@@ -24,20 +24,45 @@ def main(args):
     output_video_path = args.output_video_path
     openpose_bin = args.openpose_bin
 
-    print video_list_file, output_path, output_video_path
+    print(video_list_file, output_path, output_video_path, openpose_bin)
+
+    if not os.path.isdir(output_path):
+        os.mkdir(output_path)
+    if output_video_path:
+        write_video = True
+        if not os.path.isdir(output_video_path):
+            os.mkdir(output_video_path)
+
+    with open(video_list_file, "r") as video_list_file_fid:
+        for video_fullpath in  video_list_file_fid.readlines():
+            _, video_name = os.path.split(video_fullpath)
+            video_base_name, _ = os.path.splitext(video_name)
+            video_pose_out_path = os.path.join(output_path, video_base_name)
+
+            if write_video:
+                output_video_fullfile = os.path.join(output_video_path, video_base_name + ".avi")
+                command = "%s --video %s --write_json --write_video %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 4 --num_gpu_start 0;" \
+                          % (openpose_bin, video_pose_out_path, output_video_fullfile)
+            else:
+                command = "%s --video %s --write_json --display 0 --tracking 0 --number_people_max 1 --num_gpu 4 --num_gpu_start 0;" \
+                          % (openpose_bin, video_pose_out_path)
+            print(command)
+
+
+
 
     # Configure output video and annotation file (if applies)
-    if output:
-        (dirName, fileName) = os.path.split(output)
-        (fileBaseName, fileExtension)=os.path.splitext(fileName)
-        if not fileName:
-            print("You did not specify output filename. Using the bagfile's base name.")
-            (_, fileName) = os.path.split(bagfile)
-            (fileBaseName, _)=os.path.splitext(fileName)
-        output_video = os.path.join(dirName, fileBaseName + '.mp4')
-        output_video_tmp = os.path.join(dirName, fileBaseName + '.avi')
-        #print (dirName, fileName, fileBaseName, fileExtension)
-        print(output_video)
+    # if output:
+    #     (dirName, fileName) = os.path.split(output)
+    #     (fileBaseName, fileExtension)=os.path.splitext(fileName)
+    #     if not fileName:
+    #         print("You did not specify output filename. Using the bagfile's base name.")
+    #         (_, fileName) = os.path.split(bagfile)
+    #         (fileBaseName, _)=os.path.splitext(fileName)
+    #     output_video = os.path.join(dirName, fileBaseName + '.mp4')
+    #     output_video_tmp = os.path.join(dirName, fileBaseName + '.avi')
+    #     #print (dirName, fileName, fileBaseName, fileExtension)
+    #     print(output_video)
 
 
 
