@@ -1,0 +1,45 @@
+import sys
+import os
+import code
+import argparse
+
+
+def main(args):
+    
+    parser = argparse.ArgumentParser(description="Visualize kinect RGB frames existing in bagfiles and (optionaly) save them as videos.")
+    parser.add_argument('video_list_file', metavar='list.txt', help='a text file in which every line has a file')
+    parser.add_argument('output_path', metavar='/full/output/path/', help='Output path')
+    parser.add_argument('--output_video_path', '-o', default=False, type=str,
+                        help='output path where videos showing the skeleton will be saved')
+    parser.add_argument('--openpose_bin', '-op', default="/home/pkoutras/openpose/build/examples/openpose/openpose.bin", type=str, help='full path to openpose binary')
+    parser.add_argument('--output_type', '-ot', default="json", type=str, choices=['json','yaml'], help='json | yaml')
+    #parser.add_argument('--video_height', '-v_h', default='1080', type=str, help='video height')
+    #parser.add_argument('--video_width', '-v_w', default='1920', type=str, help='video width')
+    #parser.add_argument('--video_fps', '-fps', default='30', type=str, help='video height')
+    
+    # Parse arguments
+    args = parser.parse_args()
+    video_list_file = args.video_list_file
+    output_path = args.output_path
+    output_video_path = args.output_video_path
+    openpose_bin = args.openpose_bin
+
+    print video_list_file, output_path, output_video_path
+
+    # Configure output video and annotation file (if applies)
+    if output:
+        (dirName, fileName) = os.path.split(output)
+        (fileBaseName, fileExtension)=os.path.splitext(fileName)
+        if not fileName:
+            print("You did not specify output filename. Using the bagfile's base name.")
+            (_, fileName) = os.path.split(bagfile)
+            (fileBaseName, _)=os.path.splitext(fileName)
+        output_video = os.path.join(dirName, fileBaseName + '.mp4')
+        output_video_tmp = os.path.join(dirName, fileBaseName + '.avi')
+        #print (dirName, fileName, fileBaseName, fileExtension)
+        print(output_video)
+
+
+
+if __name__ == '__main__':
+    main(sys.argv)
