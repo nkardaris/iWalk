@@ -2,6 +2,7 @@ import sys
 import os
 import code
 import argparse
+import subprocess
 
 
 def main(args):
@@ -11,8 +12,9 @@ def main(args):
     parser.add_argument('output_path', metavar='/full/output/path/', help='Output path')
     parser.add_argument('--output_video_path', '-o', default=False, type=str,
                         help='output path where videos showing the skeleton will be saved')
-    parser.add_argument('--openpose_bin', '-op', default="/home/pkoutras/openpose/build/examples/openpose/openpose.bin", type=str, help='full path to openpose binary')
+    parser.add_argument('--openpose_bin', '-op', default="/home/nick/code/openpose/build/examples/openpose/openpose.bin", type=str, help='full path to openpose binary')
     parser.add_argument('--output_type', '-ot', default="json", type=str, choices=['json','yaml'], help='json | yaml')
+    parser.add_argument('--model_folder',  default="/home/nick/code/openpose/models/", type=str, help='/full/dir/to/openpose/models')
     #parser.add_argument('--video_height', '-v_h', default='1080', type=str, help='video height')
     #parser.add_argument('--video_width', '-v_w', default='1920', type=str, help='video width')
     #parser.add_argument('--video_fps', '-fps', default='30', type=str, help='video height')
@@ -23,6 +25,8 @@ def main(args):
     output_path = args.output_path
     output_video_path = args.output_video_path
     openpose_bin = args.openpose_bin
+    model_folder = args.model_folder
+
 
     print(video_list_file, output_path, output_video_path, openpose_bin)
 
@@ -41,12 +45,13 @@ def main(args):
 
             if write_video:
                 output_video_fullfile = os.path.join(output_video_path, video_base_name + ".avi")
-                command = "%s --video %s --write_json --write_video %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 4 --num_gpu_start 0;" \
-                          % (openpose_bin, video_pose_out_path, output_video_fullfile)
+                command = "%s --model_folder %s --video %s --write_json %s --write_video %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 4 --num_gpu_start 0;" \
+                          % (openpose_bin, model_folder, video_fullpath, video_pose_out_path, output_video_fullfile)
             else:
-                command = "%s --video %s --write_json --display 0 --tracking 0 --number_people_max 1 --num_gpu 4 --num_gpu_start 0;" \
-                          % (openpose_bin, video_pose_out_path)
+                command = "%s --model_folder %s --video %s --write_json %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 4 --num_gpu_start 0;" \
+                          % (openpose_bin, model_folder, video_fullpath, video_pose_out_path)
             print(command)
+            # subprocess.call(command)
 
 
 
