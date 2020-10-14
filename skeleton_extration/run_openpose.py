@@ -39,25 +39,26 @@ def main(args):
 
     with open(video_list_file, "r") as video_list_file_fid:
         for video_fullpath in  video_list_file_fid.readlines():
+            video_fullpath = video_fullpath.rstrip("\n\r")
             _, video_name = os.path.split(video_fullpath)
             video_base_name, _ = os.path.splitext(video_name)
             video_pose_out_path = os.path.join(output_path, video_base_name)
 
             if write_video:
                 output_video_fullfile = os.path.join(output_video_path, video_base_name + ".avi")
-                # command = "%s --video %s --write_json %s --write_video %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 2 --num_gpu_start 0;" \
-                #           % (openpose_bin, video_fullpath, video_pose_out_path, output_video_fullfile)
-                command = [openpose_bin, "--video", video_fullpath, "--write_json", video_pose_out_path,
-                           "--write_video", output_video_fullfile, "--display", "0", "--tracking", "0",
-                           "--number_people_max", "1", "--num_gpu", "2", "--num_gpu_start", "0"]
+                command = "%s --video %s --write_json %s --write_video %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 2 --num_gpu_start 0;" \
+                          % (openpose_bin, video_fullpath, video_pose_out_path, output_video_fullfile)
+                # command = [openpose_bin, "--video", video_fullpath, "--write_json", video_pose_out_path,
+                #            "--write_video", output_video_fullfile, "--display", "0", "--tracking", "0",
+                #            "--number_people_max", "1", "--num_gpu", "2", "--num_gpu_start", "0"]
             else:
-                # command = "%s --video %s --write_json %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 2 --num_gpu_start 0;" \
-                #           % (openpose_bin, video_fullpath, video_pose_out_path)
-                command = [openpose_bin, "--video", video_fullpath, "--write_json", video_pose_out_path,
-                           "--display", "0", "--tracking", "0", "--number_people_max", "1", "--num_gpu", "2",
-                           "--num_gpu_start", "0"]
+                command = "%s --video %s --write_json %s --display 0 --tracking 0 --number_people_max 1 --num_gpu 2 --num_gpu_start 0;" \
+                          % (openpose_bin, video_fullpath, video_pose_out_path)
+                # command = [openpose_bin, "--video", video_fullpath, "--write_json", video_pose_out_path,
+                #            "--display", "0", "--tracking", "0", "--number_people_max", "1", "--num_gpu", "2",
+                #            "--num_gpu_start", "0"]
             print(command)
-            subprocess.call(command, cwd=openpose_dir)
+            # subprocess.call(command, cwd=openpose_dir)
 
 
 
