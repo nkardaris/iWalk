@@ -84,8 +84,8 @@ def main(args):
     with open(annotation_file, "r") as anot_file:
         annotations = [line.strip('\n') for line in open(annotation_file, "r").readlines()]
         annotations = [line.split(" ") for line in annotations if line]
-        start_times = [float(annotations[i][0]) for i in xrange(len(annotations))]
-        end_times = [float(annotations[i][1]) for i in xrange(len(annotations))]
+        start_times = [float(annotations[i][0])/1000000 for i in xrange(len(annotations))]
+        end_times = [float(annotations[i][1])/1000000 for i in xrange(len(annotations))]
         #start_times[0]=max(start_times[0],win_timestamps[0])
         #end_times[0]=min(end_times[0],win_timestamps[-1])
         start_frames = [min(enumerate(timestamps), key=lambda x: abs(x[1] - t))[0] for t in start_times]
