@@ -40,17 +40,17 @@ print "extract segments according to the given srt..."
 with open(srt, "r") as anot_file:
     annotations = [line.strip('\n') for line in open(srt, "r").readlines()]
     annotations = [line.split(" ") for line in annotations if line]
-    start_times = [float(annotations[i][0]) for i in xrange(len(annotations))]
-    end_times = [float(annotations[i][1]) for i in xrange(len(annotations))]
+    start_times = [float(annotations[i][0])/1000000 for i in xrange(len(annotations))]
+    end_times = [float(annotations[i][1])/1000000 for i in xrange(len(annotations))]
 print start_times[0],end_times[-1]
 
 startframe = min(enumerate(timestampsnsec), key=lambda x: abs(x[1]-float(start_times[0])))
 endframe = min(enumerate(timestampsnsec), key=lambda x: abs(x[1]-float(end_times[-1])))
-print startframe[0], endframe[-1]
+print startframe[0], endframe[0]
 #frames = [min(enumerate(timestampsnsec), key=lambda x: abs(x[1] - t))[0] for t in np.arange(float(start_times[0]),float(end_times[-1]),40.0).tolist()]
 begin_frame = 0
 frames = []
-for t in np.arange(float(start_times[0]),float(end_times[-1]),40.0).tolist():
+for t in np.arange(float(start_times[0]),float(end_times[-1]),1200).tolist():
    min_tmp = float('Inf')
    for x in range(begin_frame, len(timestampsnsec)):
        dist_tmp = abs(timestampsnsec[x] - t)
