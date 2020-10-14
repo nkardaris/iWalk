@@ -39,6 +39,7 @@ def main(args):
 
     with open(video_list_file, "r") as video_list_file_fid:
         for video_fullpath in  video_list_file_fid.readlines():
+            video_fullpath = video_fullpath.rstrip("\n\r")
             _, video_name = os.path.split(video_fullpath)
             video_base_name, _ = os.path.splitext(video_name)
             video_pose_out_path = os.path.join(output_path, video_base_name)
