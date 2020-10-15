@@ -1,0 +1,108 @@
+
+basename: 'iwalk_exper_body3d_legs_norm'
+# Apart from training, you can optionally carry out testing and compute classification accuracy
+test: 1
+
+paths:
+    # path where (most of) the experiment's data are stored (codebooks, SVM models etc)
+    # specifically they will be stored under paths.root/bsename/
+    root: /home/pkoutras/iwalk/iwalk_exper/body3d_legs_norm/
+    # the code's root path
+    code: /home/pkoutras/iwalk/building_interfaces_multimodal_interaction/gesture_training/Code/
+    # yael, vlfeat and libsvm's paths
+    yael: /home/pkoutras/iwalk/building_interfaces_multimodal_interaction/gesture_training/external/yael_v438/matlab
+    LibSvm: /home/pkoutras/iwalk/building_interfaces_multimodal_interaction/gesture_training/external/libsvm-3.17_with_conversion_tool/matlab/
+    # necessary paths that are defined so that python scripts run smoothly from matlab
+    PYTHONPATH: /usr/local/lib/python2.7/dist-packages/:/opt/ros/indigo/lib/python2.7/dist-packages
+    LD_LIBRARY_PATH: /opt/ros/indigo/lib
+    # path where you want the features to be stored (these will be relatively large in size, so make sure you have enough free space)
+    features: /home/pkoutras/iwalk/iwalk_exper/body3d_points_norm/
+
+dataset:
+    name: iwalk_db
+    # a list with all the rosbags. It should follow the format:
+    #  <subject name 1> <rosbag file 1 (full path)> <annotation file 1 (full path)>
+    #  <subject name 2> <rosbag file 2 (full path)> <annotation file 2 (full path)>
+    #  ...,
+    # see "cvsp_bagfiles_list.txt" provided for an example
+    files_list: /home/pkoutras/iwalk/iwalk_db/annotation_files/lists/iwalk_list_body3d_norm.txt
+    # before extracting features there is a pre-processing step where RGB frames are extracted from all rosbags.
+    # this path determines where these frames are stored
+    extracted_frames_path: /home/pkoutras/Desktop/mobot_icip19/mobot_exper/dt_bow_all_videos/features_dense/decimated_2/extracted_frames
+    # all actions/gestural commands to be recognized
+    vocabulary: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
+    #vocabulary: ['Sitted','StandUp','SitDown','Walking','Standing-still','Help','WantStandUp','PerformTask','WantSitDown','ComeCloser','ComeHere','GoStraight','Park','garbage']
+    # all annotated actions/gestures that are contained in the rosbag (these must be a superset of the above 'vocabulary')
+    vocabulary_full: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
+    # all subjects that are included in the training stage
+    subjects: ['norm1','norm2','norm3','norm4','norm5','norm6','norm7','norm8','norm9','norm10','norm11','norm12','norm13','norm14','norm15','norm16','norm17','norm18','norm19','norm20']
+    # wheather you want to use a background model
+    background_model: 0
+    # by default the BM is trained with vocabulary_full-vocabulary (gestures that are contained in vocabulary_full but not in vocabulary)
+    # if you want ot exclude specific gestures from the BM training, define them here
+    exclude_bm: ['PerformTask', 'No', 'GoAway']
+    
+data_post_process:
+    # the ROS topic under which your RGB frames were published and written in the rosbag
+    topic: /kinect1/hd/image_color/compressed
+    # Spacial downsampling factor (2-16)
+    decimation_factor: 2
+    crop_size: '0 0 639 959'
+    # Temporal downsampling (e.g. if frame_stride=2 frames 0,2,4,6,8,... are retained)
+    frame_stride: 0
+
+# K-meand seed (use whatever value you want)
+global_seed: 25
+
+# feature parameters
+features:
+    type: DT
+    # path where opencv and ffmpeg libraries are stored. Separate multiple paths with colon
+    libs: /home/kinect/building_interfaces_multimodal_interaction/gesture_training/external/opencv/lib:/home/kinect/acm_interfaces_old/gesture_training/Code/ExternalPackages/ffmpeg/ffmpeg_build/lib
+    # Dense Trajectories executable
+    executable:  /home/pkoutras/Desktop/building_interfaces_multimodal_interaction/gesture_training/external/dense_trajectory_release_v1.2/release/DenseTrack
+    descriptors: [Traj, HOG, HOF, MBH]
+    L: 15 # trajectory length
+    W: 5 # sampling stride
+    N: 32 # neighbourhood size
+    s: 2 # number of spatial cells
+    t: 3 # number of temporal cells
+    A: 8 # number of scales
+    pose_dir_body3d: '/home/pkoutras/iwalk/iwalk_exper/body3d_norm/iwalk_exper_body3d_norm/iwalk_db/training'
+    pose_dir_legs: '/home/pkoutras/iwalk/iwalk_exper/legs3d_norm/iwalk_exper_legs3d_norm/iwalk_db/training'
+    #depth_dir:
+    
+    
+# encoding parameters
+encoding:
+    type: BoVW # possible options are BoVW, vlad or fisher
+    K: 4000 # number of visual words for either kmeans or gmm
+    data_usage: 100000 # data used for codebook generation as percentage of TrainData
+    pca_factor: 1
+
+# classification parameters
+classification:
+    svm_cost: 100
+    kernel: ChiSquared
+    combine: 1
+    combine_descriptors: [Traj, HOG, HOF, MBH]
+    
+# possible reusage of elements
+reuse:
+    # if this flag is set to 1, the system first looks for existing features/codebooks/encodings in the respective paths
+    # and computes only those that do not exist
+    features: 0
+    codebooks: 0
+    encodings: 0
+
+## states: define where to start the experiment from
+# 0: nothing has been done
+# 0.5: bagfiles have been post-processed
+# 1: features have been extracted
+# 2: codebook has been generated
+# 3: encodings have been computed
+# 3.5: kernels have been computed (does not apply to Linear kernel)
+# 4: SVMs have been trained
+# 5: testing has been done
+# 6: data have been converted
+state: 0
