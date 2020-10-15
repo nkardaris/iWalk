@@ -1,0 +1,101 @@
+
+basename: 'cvsp_repo_test'
+# Apart from training, you can optionally carry out testing and compute classification accuracy
+test: 1
+
+paths:
+    # path where (most of) the experiment's data are stored (codebooks, SVM models etc)
+    # specifically they will be stored under paths.root/bsename/
+    root: /home/nick/Desktop/experiments_online
+    # the code's root path
+    code: /home/nick/git_repos/building_interfaces_multimodal_interaction/gesture_training/Code/
+    # yael, vlfeat and libsvm's paths
+    yael: /home/nick/ExternalPackages/yael_v438/matlab
+    LibSvm: /home/nick/ExternalPackages/libsvm-3.17_with_conversion_tool/matlab/
+    # necessary paths that are defined so that python scripts run smoothly from matlab
+    PYTHONPATH: /usr/local/lib/python2.7/dist-packages/:/opt/ros/groovy/lib/python2.7/dist-packages
+    LD_LIBRARY_PATH: /opt/ros/groovy/lib
+    # path where you want the features to be stored (these will be relatively large in size, so make sure you have anough free space)
+    features: /mobot_evaluation_data/features/cvsp_test_git_package
+
+dataset:
+    name: cvsp
+    # a list with all the rosbags. It should follow the format:
+    #  <subject name 1> <rosbag file 1 (full path)> <annotation file 1 (full path)>
+    #  <subject name 2> <rosbag file 2 (full path)> <annotation file 2 (full path)>
+    #  ...
+    # see "cvsp_bagfiles_list.txt" provided for an example
+    files_list: /home/nick/SVNfolder/action_nick/rtg/training/configs/cvsp_bagfiles_list.txt
+    # before extracting features there is a pre-processing step where RGB frames are extracted from all rosbags.
+    # this path determines where these frames are stored
+    extracted_frames_path: /mobot_evaluation_data/features/cvsp_test_git_package/extracted_frames
+    # all actions/gestural commands to be recognized
+    vocabulary: ['WantStandUp','ComeHere','Park','Help', 'WhereAmI']
+    # all annotated actions/gestures that are contained in the rosbag (these must be a superset of the above 'vocabulary')
+    vocabulary_full: ['AvoidObstacle','ComeCloser','ComeHere','GoAway','GoStraight','GoThroughDoor','Help','LetsGo','PerformTask','Stop','TurnLeft','TurnRight','WantSitDown','WantStandUp','WhereAmI','Yes','No','Park', 'StandUp', 'SitDown']
+    # all subjects that are included in the training stage
+    subjects: ['nikos', 'vassilis', 'isidoros', 'petros', 'despoina', 'george', 'niki', 'antigoni', 'nancy', 'xanthi', 'giannis', 'thanasis', 'pm']
+    # wheather you want to use a background model
+    background_model: 1
+    # by default the BM is trained with vocabulary_full-vocabulary (gestures that are contained in vocabulary_full but not in vocabulary)
+    # if you want ot exclude specific gestures from the BM training, define them here
+    exclude_bm: ['PerformTask','WantSitDown', 'No', 'GoAway']
+    
+data_post_process:
+    # the ROS topic under which your RGB frames were published and written in the rosbag
+    topic: /camera/rgb/image_color
+    # Spacial downsampling factor (2-16)
+    decimation_factor: 2
+    # Temporal downsampling (e.g. if frame_stride=2 frames 0,2,4,6,8,... are retained)
+    frame_stride: 2
+
+# K-meand seed (use whatever value you want)
+global_seed: 25
+
+# feature parameters
+features:
+    type: DT
+    # path where opencv and ffmpeg libraries are stored. Separate multiple paths with colon
+    libs: /usr/local/lib/
+    # Dense Trajectories executable
+    executable: /home/nick/ExternalPackages/dense_trajectory_release_v1.2/release/DenseTrack
+    descriptors: [Traj, HOG, HOF, MBH]
+    L: 15 # trajectory length
+    W: 5 # sampling stride
+    N: 32 # neighbourhood size
+    s: 2 # number of spatial cells
+    t: 3 # number of temporal cells
+    
+# encoding parameters
+encoding:
+    type: BoVW # possible options are BoVW, vlad or fisher
+    K: 4000 # number of visual words for either kmeans or gmm
+    data_usage: 100000 # data used for codebook generation as percentage of TrainData
+    pca_factor: 1
+
+# classification parameters
+classification:
+    svm_cost: 100
+    kernel: ChiSquared
+    combine: 1
+    combine_descriptors: [Traj, HOG, HOF, MBH]
+    
+# possible reusage of elements
+reuse:
+    # if this flag is set to 1, the system first looks for existing features/codebooks/encodings in the respective paths
+    # and computes only those that do not exist
+    features: 1
+    codebooks: 1
+    encodings: 1
+
+## states: define where to start the experiment from
+# 0: nothing has been done
+# 0.5: bagfiles have been post-processed
+# 1: features have been extracted
+# 2: codebook has been generated
+# 3: encodings have been computed
+# 3.5: kernels have been computed (does not apply to Linear kernel)
+# 4: SVMs have been trained
+# 5: testing has been done
+# 6: data have been converted
+state: 1

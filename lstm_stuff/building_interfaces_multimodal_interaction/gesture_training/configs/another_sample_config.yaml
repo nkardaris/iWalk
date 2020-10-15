@@ -1,0 +1,85 @@
+
+basename: 'validation_scenario_ALL'
+
+paths:
+    root: /home/nick/Desktop/experiments_online
+    code: /home/nick/SVNfolder/action_nick/rtg/training/Code/
+    yael: /home/nick/ExternalPackages/yael_v438/matlab
+    LibSvm: /home/nick/ExternalPackages/libsvm-3.17_with_conversion_tool/matlab/
+    vlfeat: /home/nick/ExternalPackages/vlfeat-0.9.20
+    PYTHONPATH: /usr/local/lib/python2.7/dist-packages/:/opt/ros/groovy/lib/python2.7/dist-packages:/home/nick/ExternalPackages/dense_track_module/release/
+    LD_LIBRARY_PATH: /opt/ros/groovy/lib
+    features: /mobot_evaluation_data/features/cvsp_decimated_stride_2
+
+dataset:
+    name: cvsp
+    files_list: /home/nick/SVNfolder/action_nick/rtg/training/configs/cvsp_bagfiles_list.txt
+    #vocabulary: ['Help','WantStandUp','ComeCloser','Park','WhatTime','GoAway']
+    vocabulary: ['AvoidObstacle','ComeCloser','ComeHere','GoAway','GoStraight','GoThroughDoor','Help','LetsGo','PerformTask','Stop','TurnLeft','TurnRight','WantSitDown','WantStandUp','WhereAmI','Yes','No','Park']
+    subjects: ['nikos', 'vassilis', 'isidoros', 'petros', 'despoina', 'george', 'niki', 'antigoni', 'nancy', 'xanthi', 'giannis', 'thanasis', 'pm']
+    topic: /camera/rgb/image_color
+    classification_scheme:
+        # iterate_over possible options: subject (classic Leave-one-out), setting (sit, stand), day
+        iterate_over: subject 
+        setting: ['sit', 'stand']
+        days: [1,2]
+    decimation_factor: 2
+    frame_stride: 2
+    background_model: 1
+    
+
+DEBUG: 0
+global_seed: 25
+
+# feature parameters
+features:
+    libs: 
+    type: DT
+    executable: /home/nick/ExternalPackages/dense_track_module/release/
+    descriptors: [Traj, HOG, HOF, MBH]
+    L: 15 # trajectory length
+    W: 5 # sampling stride
+    N: 32 # neighbourhood size
+    s: 2 # number of spatial cells
+    t: 3 # number of temporal cells
+    
+# encoding parameters
+encoding:
+    type: BoVW # possible options are BoVW, vlad or fisher
+    K: 4000 # number of visual words for either kmeans or gmm
+    data_usage: 100000 # data used for codebook generation as percentage of TrainData
+    pca_factor: 1
+    num_seeds: 1 # number of k-means repetitions with different (random) initializations (seeds)
+
+# spatio-temporal pyramids parameters    
+#grids:
+    #- {h: 1, v: 1, t: 1}
+    #- {h: 3, v: 1, t: 1}
+    #- {h: 2, v: 2, t: 1}
+    #- {h: 1, v: 1, t: 2}
+    #- {h: 3, v: 1, t: 2}
+    #- {h: 2, v: 2, t: 2}
+
+# classification parameters
+classification:
+    svm_cost: 100
+    kernel: ChiSquared
+    combine: 1
+    combine_descriptors: [Traj, HOG, HOF, MBH]
+    
+# possible reusage of elements
+reuse:
+    features: 1
+    codebooks: 1
+    encodings: 1
+
+## states
+# 0: nothing has been done
+# 1: features have been extracted
+# 2: codebook has been generated
+# 3: encodings have been computed
+# 3.5: kernels have been computed (does not apply to Linear kernel)
+# 4: SVMs have been trained
+# 5: testing has been done
+# 6: data have been converted
+state: 0
