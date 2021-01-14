@@ -1,5 +1,6 @@
 # This is the action recogntition repository for the iWalk project
 
+This branch will contain the *compressed* code base.
 
 ## 1. Data preprocessing
 Rosbag extraction: extract_multi_y2.sh (calls bagfile2video_inter_annot.py, bagfile2video_inter_depth.py)  
