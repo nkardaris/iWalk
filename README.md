@@ -1,4 +1,4 @@
-# This is the ICCS repository for the iWalk project
+# This is the action recogntition repository for the iWalk project
 
 
 ## 1. Data preprocessing
