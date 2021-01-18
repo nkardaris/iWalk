@@ -1,8 +1,8 @@
 #!/sbin/bash
 VIDEO_PATH='/media/rmt1/iwalk/videos'
 ANNOT_PATH='/media/rmt1/iwalk/annotation/'
-ANNOT_ELAN='video_elan'
-ANNOT_SRT='video_srt'
+ANNOT_ELAN='video_elan/carers'
+ANNOT_SRT='video_srt/carers'
 
 mkdir -p $ANNOT_PATH/$ANNOT_SRT
 

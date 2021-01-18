@@ -1,7 +1,7 @@
 clear; clc;
 close all;
 
-k2d = importdata('~/Desktop/pose3d_examples/2019-07-18-14-29-47-norm5-gymn.csv');
+k2d = importdata('/media/rmt1/iwalk/pose3d/validation_2020-06-29-10-48-44_cameraback_audio_compr.csv');
 
 
 SkeletonConnectionMap = [ [0 1];  
@@ -30,11 +30,11 @@ SkeletonConnectionMap = [ [0 1];
                           [11 24];
                         ] + 1;
 
-writerObj = VideoWriter('~/Desktop/myVideo_normal5.avi');
+writerObj = VideoWriter('~/Desktop/myVideo_p1.avi');
 writerObj.FrameRate = 30;
 open(writerObj);
 
-for k=1:length(k2d)
+for k=1:length(floor(k2d/2))
   if mod(k,1000)==0
       k
   end

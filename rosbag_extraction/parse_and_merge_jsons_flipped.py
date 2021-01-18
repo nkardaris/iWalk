@@ -15,12 +15,21 @@ if not(os.path.isdir(csv_path)):
     os.makedirs(csv_path,)
 depth_path=sys.argv[3]
 
+# Year 1
+# vid_width = 480
+# vid_height = 848
+# fy = 612.5313
+# fx = 612.5772
+# cy = 430.5249
+# cx = 239.3760
+
+# Year 2
 vid_width = 480
-vid_height = 848
-fy = 612.5313
-fx = 612.5772
-cy = 430.5249
-cx = 239.3760
+vid_height = 640
+fy = 613.5378418
+fx = 613.47937012
+cy = 327.0335083
+cx = 241.97584534
 
 empty = [-1]*25*3
 
@@ -28,11 +37,18 @@ for path in next(os.walk(json_path))[1]:
     print(path)
     #if os.path.isfile(path+".csv"):
     #    continue
+    if path.endswith("_cameraback_audio_compr"):
+        path_ = path.replace("_cameraback_audio_compr", '')
+        video_depth_path = os.path.join(depth_path, path_, 'camera_back_depth')
+    else:
+        video_depth_path = os.path.join(depth_path, path, 'camera_back_depth')
+    num_depth_files = len(glob.glob1(video_depth_path, '*.png'))
     keypoints = list()
     times = list()
     count = 0
+    if os.path.isfile(os.path.join(csv_path, path) + ".csv"):
+        continue
     save_file = open(os.path.join(csv_path,path)+"_flipped.csv","w")
-    num_depth_files = len(glob.glob1(os.path.join(depth_path, path, 'camera1_depth'), '*.png'))
     for file_name in [f for f in os.listdir(os.path.join(json_path,path)) if f.endswith(".json")]:
         if count%5000 == 0:
             print file_name, count
@@ -68,8 +84,19 @@ for path in next(os.walk(json_path))[1]:
         #print os.path.join('../depth/', path[:-4], '{:06d}.png'.format(file_id))
         kernel = np.ones((5,5),np.uint8)
         #print min(file_id+1,num_depth_files)
-        depth = scipy.misc.imread(os.path.join(depth_path, path, 'camera1_depth/depth_image{:06d}.png'.format(min(file_id+1,num_depth_files))))
-        depth_minmax = scipy.io.loadmat(os.path.join(depth_path, path, 'camera1_depth/depth_minmax{:06d}.mat'.format(min(file_id+1,num_depth_files))))
+        
+        ## Year 1
+        # depth = scipy.misc.imread(os.path.join(depth_path, path, 'camera1_depth/depth_image{:06d}.png'.format(min(file_id+1,num_depth_files))))
+        # depth_minmax = scipy.io.loadmat(os.path.join(depth_path, path, 'camera1_depth/depth_minmax{:06d}.mat'.format(min(file_id + 1, num_depth_files))))
+
+        ## Year 2
+        depth = scipy.misc.imread(os.path.join(
+            video_depth_path, 'depth_image{:06d}.png'.format(min(file_id + 1, num_depth_files))
+        ))
+        depth_minmax = scipy.io.loadmat(os.path.join(
+            video_depth_path, 'depth_minmax{:06d}.mat'.format(min(file_id + 1, num_depth_files))
+        ))
+        
         depth = np.single(depth)
         depth = depth/depth.max()
         depth = np.round(depth * depth_minmax['depth_max'][0][0] + depth_minmax['depth_min'][0][0])

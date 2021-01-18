@@ -1,0 +1,51 @@
+
+1. Openpose prerequisites (from https://github.com/jrkwon/openpose/blob/master/doc/installation.md#installation)
+-------------------------
+
+CUDA 8
+cuDNN 5.1
+cmake
+
+The following are copied from https://github.com/jrkwon/openpose/blob/master/ubuntu/install_cmake.sh
+# Basic
+sudo apt-get --assume-yes update
+sudo apt-get --assume-yes install build-essential
+# General dependencies
+sudo apt-get --assume-yes install libatlas-base-dev libprotobuf-dev libleveldb-dev libsnappy-dev libhdf5-serial-dev protobuf-compiler
+sudo apt-get --assume-yes install --no-install-recommends libboost-all-dev
+# Remaining dependencies, 14.04
+sudo apt-get --assume-yes install libgflags-dev libgoogle-glog-dev liblmdb-dev
+# Python libs
+sudo -H pip install --upgrade numpy protobuf
+# OpenCV 2.4 -> Added as option
+sudo apt-get --assume-yes install libopencv-dev
+
+2. Openpose
+-------------------------
+git clone https://github.com/CMU-Perceptual-Computing-Lab/openpose
+cd openpose
+mkdir build
+cd build
+cmake -DBUILD_PYTHON:BOOL=ON i ..
+make -j`nproc`
+
+
+*** ALTERNATIVE ***
+Download opepose docker file from:
+https://github.com/CMU-Perceptual-Computing-Lab/openpose/blob/master/doc/installation/README.md#compiling-and-running-openpose-from-source-on-ros-docker-and-google-colab-community-based-work
+
+
+
+2. Pytorch
+-------------------------
+conda install pytorch==1.0.0 torchvision==0.2.1 cuda80 -c pytorch
+*OR*
+Download torch-1.0.0-cp27-cp27m-linux_x86_64.whl from  https://download.pytorch.org/whl/cu80/torch_stable.html
+pip install torch-1.0.0-cp27-cp27m-linux_x86_64.whl
+(use python3?)
+
+
+3. Rosbag python API (optional)
+-------------------------
+pip install --extra-index-url https://rospypi.github.io/simple/ rospy rosbag
+

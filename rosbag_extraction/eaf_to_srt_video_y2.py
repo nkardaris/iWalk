@@ -26,7 +26,8 @@ actions_dict = ['Sitted', 'StandUpPrep', 'StandUp', 'SitDown', 'Walking', 'Stand
 
 # reject_list = {'BreastProj', 'ComeCloserNoSeen', 'WantStandUpNoSeen', 'WantSitDownNoSeen', 'StopNoSeen', 'EndNoSeen'}
 
-reject_list = {'WeightMoves', 'Gesture', 'ComeCloser', 'WantStandUp', 'WantSitDown', 'Stop', 'End'}
+gesture_list = ['ComeCloser', 'WantStandUp', 'WantSitDown', 'Stop', 'End']
+reject_list = []
 
 time_slots = {}
 
@@ -45,8 +46,9 @@ for child in tree.iter():
         frame_start = max(min(math.ceil(time_start * (fps / 1000.0)), vid_length), 1)
         frame_end = min(math.floor(time_end * (fps / 1000.0)), vid_length)
         annotation_value = alignable_annotation.getchildren()[0].text
-        if annotation_value in reject_list:
+        if annotation_value in gesture_list:
             continue
+            # annotation_value = "Gesture"
         if annotation_value not in actions_dict:
             print("*** file %s: %s not in action dict" % (xml, annotation_value))
             continue
@@ -54,4 +56,5 @@ for child in tree.iter():
         #     annotation_value = action_dict[annotation_value]
         # print time_start, time_end, annotation_value
         if annotation_value is not None:
-            file.write("%d %d %s\n" % (frame_start, frame_end, annotation_value.encode("utf-8").strip()))
+            if frame_start < frame_end:
+                file.write("%d %d %s\n" % (frame_start, frame_end, annotation_value.encode("utf-8").strip()))
