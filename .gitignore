@@ -105,3 +105,6 @@ venv.bak/
 
 # pycharm
 .idea/
+
+# GIANNIS
+lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/*.m
