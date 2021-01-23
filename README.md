@@ -7,7 +7,7 @@ Rosbag extraction: extract_multi_y2.sh (calls bagfile2video_inter_annot.py, bagf
 Annotation conversion: convert_elan_annot_y2.sh (calls eaf_to_srt_video_y2.py)  
 
 ## 2. Pose estimation
-Create flipped videos; they will be used for training: reate_videos_flipped_y2.sh  
+Create flipped videos; they will be used for training: create_videos_flipped_y2.sh  
 Run openpose: run_openpose.py  
 
 ## 3. Create 3D skeleton

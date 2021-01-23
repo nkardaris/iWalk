@@ -1,0 +1,4 @@
+Things to clarify:
+	- in extract_features_pose, what is the structure of the clip object?
+	- in runOnlineExperiment, where does post_process_data come from?
+	- 
