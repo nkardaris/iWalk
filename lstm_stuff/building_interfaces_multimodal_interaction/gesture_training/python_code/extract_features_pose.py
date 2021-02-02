@@ -5,9 +5,10 @@
 import os
 import numpy as np
 
+import process_pose    
+#import import_data     # TODO: file format is unspecified
+
 # TODO: need rosbag I/O & pose processing
-#import importdata
-#import process_pose
 
 # Constants
 FLIP = '_flipped'
@@ -38,11 +39,12 @@ def extractPose(clip, params):
     body_points_flip = importdata(points_flip_name)
 
     # Now process and store results in joints object
-    joints = null   # TODO: figure out what joints is supposed to be
+    joints = [] # a list of length 2, containing two 2D numpy arrays
     counter = 0
-    # TODO figure out internal structure of "clip" object
-    for i in range(clip.startFrame, clip.endFrame):
-        pose = body_points(max(i, 0), :)    # TODO: what is this indexing??
+
+    # CAREFUL: loop boundaries are inclusive!
+    for i in range(clip.startFrame, clip.endFrame+1):
+        pose = body_points(max(i, 0), :)    # what is this indexing??
         joints[0][counter, :] = process_pose(pose, feat_dim)
         pose = body_points_flip(max(i, 0), :)
         joints[1][counter, :] = process_pose(pose, feat_dim)
