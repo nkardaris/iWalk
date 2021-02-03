@@ -6,7 +6,7 @@ import os
 import numpy as np
 
 import process_pose    
-#import import_data     # TODO: file format is unspecified
+import import_data
 
 # TODO: need rosbag I/O & pose processing
 
@@ -26,7 +26,7 @@ def extractPose(clip, params):
     Extract poses from a rosbag clip.
     """
     # Read from file
-    body_points = importdata.importdata(clip.rosbag) # fix this
+    body_points = import_data.import_data(clip.rosbag)
     feat_dim = body_points.shape[1]
     filepath = clip.rosbag
 
@@ -36,7 +36,7 @@ def extractPose(clip, params):
     points_flip_name = os.path.join(file_dir, file_name+FLIP+file_ext)
 
     # Read from flipped file
-    body_points_flip = importdata(points_flip_name)
+    body_points_flip = import_data.import_data(points_flip_name)
 
     # Now process and store results in joints object
     joints = [] # a list of length 2, containing two 2D numpy arrays

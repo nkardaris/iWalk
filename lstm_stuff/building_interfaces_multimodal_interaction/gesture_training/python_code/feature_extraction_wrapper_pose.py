@@ -2,11 +2,11 @@
 
 # Imports
 
-# TODO: check this
+import os
 import pickle as pkl
 import numpy as np
 
-import extract_features_pose
+from extract_features_pose import extract_features_pose
 
 # Constants
 
@@ -19,7 +19,7 @@ def feature_extraction_wrapper_pose(params, db_params):
     it over all the clips described in the db_params.
     """
     
-    # Housekeeping - does this alteration need to persist?
+    # Housekeeping - TODO: does this alteration need to persist?
     params.features.frame_stride = params.data_post_process.frame_stride
     
     clip_lens = []
@@ -29,10 +29,9 @@ def feature_extraction_wrapper_pose(params, db_params):
         clip = db_params.clips(c)
         feats = extract_features_pose(clip, params.features)
         print("Number of pose frames is: {}"
-                .format(len(f[0])))
-        clip_lens.append(len(f[0]))
+                .format(len(feats[0])))
+        clip_lens.append(len(feats[0]))
         
-        # TODO: Is this actually OK?
         # Instead of MatLab's parsave, use pickle serialization
         pkl.dump(feats, os.paths.join(params.paths.features, clip.name))
 
