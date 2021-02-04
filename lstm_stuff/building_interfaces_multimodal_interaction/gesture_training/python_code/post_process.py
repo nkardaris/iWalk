@@ -19,7 +19,7 @@ class Rosbag:
     entity in the scope of this codebase.
     """
 
-    def __init__(subject_name, rosfile, annot_file):
+    def __init__(self, subject_name, rosfile, annot_file):
         self.subject_name = subject_name
         assert os.path.isfile(rosfile), "ROS file is missing {}".format(rosfile)
         assert os.path.isfile(annot_file), "Annotation file is missing {}".format(annot_file)
