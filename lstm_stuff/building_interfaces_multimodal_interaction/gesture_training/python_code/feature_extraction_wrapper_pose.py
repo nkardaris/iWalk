@@ -19,7 +19,7 @@ def feature_extraction_wrapper_pose(params, db_params):
     it over all the clips described in the db_params.
     """
     
-    # Housekeeping - TODO: does this alteration need to persist?
+    # Parameter update
     params.features.frame_stride = params.data_post_process.frame_stride
     
     clip_lens = []
