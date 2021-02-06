@@ -46,6 +46,9 @@ def check_paths(path, mode, mute=True):
                 except Exception:
                     print("Cannot create path: {}" \
                             .format(path))
+        elif (not mute):
+            print('Path exists: {}' \
+                    .format(path))
     else:
         print("Unknown mode {} given, expected one of: check, create." \
                 .format(mode))

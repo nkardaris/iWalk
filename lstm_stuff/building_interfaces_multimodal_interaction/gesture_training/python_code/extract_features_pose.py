@@ -8,8 +8,6 @@ import numpy as np
 import process_pose    
 import import_data
 
-# TODO: need rosbag I/O & pose processing
-
 # Constants
 FLIP = '_flipped'
 
@@ -53,5 +51,3 @@ def extractPose(clip, params):
     # Return joints as the output
     return joints
 
-# Driver code
-# TODO: do we need driver code here? what goes in it?

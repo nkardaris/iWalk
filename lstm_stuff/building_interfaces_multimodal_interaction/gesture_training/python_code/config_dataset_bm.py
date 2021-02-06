@@ -1,0 +1,220 @@
+#!/usr/share/python3
+
+# Imports
+
+import os
+import yaml
+import munch
+
+import numpy as np
+
+# Functions
+
+def set_diff(l1, l2):
+    """
+    Computes the set difference of two lists. The output will contain
+    elements that exist in l1 but do not exist in l2.
+    """
+    s2 = set(l2)
+    return [e for e in l1 if e not in s2]
+
+
+def idx_sl(struct_list, attribute, value, negate=False):
+    """
+    A "struct" list search utility. Input is a list of Munches,
+    an attribute that is searched and a target value to be found.
+    Returns all indices where value is found. If negate is True,
+    returns all indices where value is NOT found instead.
+    """
+    tars = [getattr(elem, attribute) for elem in struct_list]
+    
+    if (not negate):
+        return [i for i in len(tars) if tars[i] == value]
+    else:
+        return [i for i in len(tars) if tars[i] != value]
+
+
+def config_dataset_bm(params):
+    """
+    This function is responsible for general housekeeping of the
+    datasets. The idea is to generate splits in the cross-validation
+    sense for ML models.
+    """
+
+    # Lock random seed - comment out for pseudorandom results
+    # TODO: should this be fed in through the params instead?
+    np.random.seed(0)
+
+    # Read data from parameters
+    actions_full = params.vocabulary_full
+    subject_names = params.subjects
+    subject_ids = list(range(len(subject_names)))
+    actions = params.vocabulary
+
+    # Set up background
+    if (hasattr(params, 'background_model') and \
+            params.background_model):
+        bm = True
+        actions.append('bm')
+        background_actions = set_diff(actions_full, actions)
+        if (hasattr(params, 'exclude_bm')):
+            background_actions = set_diff( \
+                    background_actions, params.exclude_bm)
+    else:
+        bm = False
+
+    # Set up rosbags
+    rosbags_list = params.files_list
+    rosbags = []
+    with open(rosbags_list, 'r') as frl:
+        raw_data = [line.strip().split() for line in frl]
+        for l in raw_data:
+            rosbags.append(munch.Munch.fromDict( \
+                    'subject_name': l[0], \
+                    'file': l[1], \
+                    'annotation_file': l[2]))
+    
+    # A few numbers
+    n_classes = len(actions)
+    n_subjects = len(subject_names)
+    n_vids = len(rosbags)
+    
+    # Set up clips structures
+    # TODO This has been altered somewhat!
+    clips = []
+
+    # Set up counters
+    i = 0
+    iter_cnt = np.zeros(n_subjects, len(actions))
+    iter_cnt_full = np.zeros(n_subjects, len(actions_full))
+
+    # Loop over all videos
+    for v in range(n_vids):
+
+        # Skip if the subject is unknown
+        if (rosbags[v].subject_name not in subject_names):
+            continue
+
+        # Find the rosbag
+        rosbag = rosbags[v].file
+        _, rosbag_basename = os.path.split(rosbag)
+        subject = subject_ids[subject_names \
+                .index(rosbags[v].subject_name)]
+    
+        # Read annotations file
+        annotation = []
+        with open(rosbags[v].annotation_file, 'r') as fid:
+            annotation = [line.strip().split() for line in fid]
+        
+        # If the number of clips is limited, enforce it randomly
+        if (hasattr(params, 'clip_limit')):
+            if (params.clip_limit < len(annotation):
+                annotation = np.random.choice( \
+                        annotation, size=params.clip_limit, \
+                        replace=False)
+
+        # Initialize some extra attrs for the rosbag
+        rosbags[v].codenames = []
+        rosbags[v].start_times = []
+        rosbags[v].end_times = []
+        rosbags[v].lables = []
+        rosbags[v].settings = []
+
+        # Loop over all annotations
+        #segment_counter = 0
+        clips.append([munch.Munch.fromDict( \
+                'subject_id': -1, 'subject_name': '', 'rosbag': '', \
+                'class_label': '', 'iteration': -1)]*len(annotation))
+        for a in annotation:
+            # each should contain just 3 elements
+            try:
+                nact = actions.index(a[2])
+            except ValueError:
+                # this is caught if the annotated action doesn't exist
+                # in the possible actions list
+                if bm and a[2] in background_actions:
+                    nact = actions.index('bm')
+                    nact_real = actions_full.index(a[2])
+                    iter_cnt_full[subject, nact_real] += 1
+                else:
+                    continue
+
+            iter_cnt[subject, nact] += 1
+            
+            # TODO this doesn't make sense, moved it below...
+            #i += 1
+
+            # Set up a new clip object
+            clips[i].subject_id = subject
+            clips[i].subject_name = subject_names[subject]
+            clips[i].rosbag = rosbag
+            clips[i].frames = os.path.join( \
+                    params.extracted_frames_path, \
+                    rosbag_basename, \
+                    'image{:06}.png')
+            clips[i].startFrame = float(a[0])
+            clips[i].endFrame = float(a[1])
+
+            if (bm and actions[nact] == 'bm'):
+                clips[i].class_label = 'bm'
+                clips[i].iteration = iter_cnt_full[subject, nact_real]
+            else:
+                clips[i].class_label = a[2]
+                clips[i].iteration = iter_cnt[subject, nact]
+
+            clips[i].class = nact
+            clips[i].name = '{}_{}_{}' \
+                .format(clips[i].subject_name, \
+                a[2], clips[i].iteration)
+            # ... here
+            i += 1
+            
+            rosbags[v].codenames.append(clips[i].name)
+            rosbags[v].start_times.append(a[0])
+            rosbags[v].end_times.append(a[1])
+            rosbags[v].labels.append(a[2])
+            #segment_counter += 1
+    
+    # Set up training/testing parameters
+    if (hasattr(params, 'training') and \
+            hasattr(params, 'testing')):
+        test_subj_names = params.testing
+        train_subj_names = params.training
+        test_subj_ids = [subject_ids[subject_names.index(name)] \
+                for name in test_subj_names]
+        train_subj_ids = [subject_ids[subject_names.index(name)] \
+                for name in train_subj_names]
+    else:
+        test_subj_ids = subject_ids
+        train_subj_ids = subject_ids
+
+    # Prepare the hold-out sets
+    splits = [ munch.Munch.fromDict( \
+            'training': -1, 'testing': -1, 'name': '') \
+            ] * len(test_subj_ids)
+    for i, tid in enumerate(test_subj_ids):
+        splits[i].testing = idx_sl(clips, 'subject_id', tid)
+
+        # TODO what is this?
+        splits[i].training = \
+                idx_sl(clips, 'subject_id', tid, negate=True)
+        
+        splits[i].test_subject = tid
+        splits[i].name = 'test_{}'.format( \
+                subject_names[tid])
+        splits[i].msg = 'Leave-one-out test subject: {}'.format( \
+                subject_names[tid])
+
+    # Set up the database parameters to return
+    db_params = munch.Munch;
+    db_params.clips = clips
+    db_params.annotation = [c.class for c in clips]
+    db_params.classes = list(range(n_classes))
+    db_params.class_labels = actions
+    db_params.subjects = subject_ids
+    db_params.subject_names = subject_names
+    db_params.splits = splits
+    db_params.rosbags = rosbags
+
+    return db_params
+
