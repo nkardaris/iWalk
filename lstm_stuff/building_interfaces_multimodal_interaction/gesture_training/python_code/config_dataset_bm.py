@@ -186,9 +186,9 @@ def config_dataset_bm(params):
     for i, tid in enumerate(test_subj_ids):
         splits[i].testing = idx_sl(clips, 'subject_id', tid)
 
-        # TODO what is this? -> must be in train, but NOT in test
-        splits[i].training = \
-                idx_sl(clips, 'subject_id', tid, negate=True)
+        non_test_clips = idx_sl(clips, 'subject_id', tid, negate=True)
+        splits[i].training = [n for n in non_test_clips \
+                if n.subject_id in training_subject_ids]
         
         splits[i].test_subject = tid
         splits[i].name = 'test_{}'.format( \

@@ -8,11 +8,9 @@ import pickle as pkl
 import numpy as np
 
 import config_parser as cp
-import post_process as pp
 import config_dataset_bm as cdb
-import feature_extraction_wrapper_pose as fewp
-import compute_codebook_wrapper as ccw
-from tools import check_paths
+import pose_formatting as pf
+import tools
 
 # Functions
 
@@ -28,7 +26,7 @@ def run_online_exp(config_file):
     pkl.dump(params, '{}_params.pkl'.format(params.basename))
 
     if (params.state < 0.5):
-        pp.post_process(params)
+        pf.post_process(params)
 
     # Set up the dataset
     db_params = cdb.config_dataset_bm(params.dataset)
@@ -56,14 +54,9 @@ def run_online_exp(config_file):
         params.paths.testing = os.path.join( \
                 params.paths.testing_root, \
                 s.name)
-        check_paths(params.paths.training, 'create')
-        check_paths(params.paths.testing, 'create')
-        check_paths(params.paths.encodings, 'create')
-
-        # Codebook management
-        if params.state < 2:
-            ccw.compute_codebook_wrapper(params, tr_clips, \
-                    params.global_seed)
+        tools.check_paths(params.paths.training, 'create')
+        tools.check_paths(params.paths.testing, 'create')
+        tools.check_paths(params.paths.encodings, 'create')
 
         # Feature retrieval
         if params.state < 3:

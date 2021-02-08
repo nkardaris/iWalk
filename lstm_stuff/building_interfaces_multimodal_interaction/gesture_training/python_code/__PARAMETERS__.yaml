@@ -1,0 +1,20 @@
+### This is a list of parameters that are supposed to be read from a YAML file in this part of the system.
+
+basename: 'somename'
+
+paths:
+    root: /path/to/project/root
+    code: /path/to/code/dir
+    
+    # these are optional
+    training: /path
+    testing: /other/path
+    features: /other/other/path
+reuse:
+    features: 1 # boolean
+
+features:
+    path: /path
+
+vocabulary_full: -1 # probably a path, not sure
+    # TODO fill this out with data from config_dataset_bm

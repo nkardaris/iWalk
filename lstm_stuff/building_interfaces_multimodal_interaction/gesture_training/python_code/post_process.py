@@ -6,11 +6,6 @@ import os
 
 import post_process_video
 
-# Constants
-
-OUTPUT_FNAME = 'extracted_frames'
-ROSBAG_DESC_DIM = 3
-
 # Classes
 
 class Rosbag:
@@ -28,7 +23,7 @@ class Rosbag:
 
 # Functions
 
-def post_process(params):
+def post_process(params, output_fname='extracted_frames', rosbag_desc_dim=3):
     """
     This function manages the post_process_* function calls,
     iterating over a set of rosbags and generating outputs
@@ -42,7 +37,7 @@ def post_process(params):
         # the expected format is 3 strings per line
         data_raw = [line.strip().split() for line in fin]
         for d in data_raw:
-            if len(d) != ROSBAG_DESC_DIM:
+            if len(d) != rosbag_desc_dim:
                 continue
             # append the new rosbag object to the list        
             roslist.append(Rosbag(*d))
@@ -54,7 +49,7 @@ def post_process(params):
     topic = params.data_post_process.topic
 
     # Set up output directory
-    output_path = os.path.join(params.paths.features, OUTPUT_FNAME)
+    output_path = os.path.join(params.paths.features, output_fname)
     if (not os.path.isdir(output_path)):
         os.mkdir(output_path)
 
