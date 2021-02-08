@@ -41,10 +41,6 @@ def config_dataset_bm(params):
     sense for ML models.
     """
 
-    # Lock random seed - comment out for pseudorandom results
-    # TODO: should this be fed in through the params instead?
-    np.random.seed(0)
-
     # Read data from parameters
     actions_full = params.vocabulary_full
     subject_names = params.subjects
@@ -80,7 +76,6 @@ def config_dataset_bm(params):
     n_vids = len(rosbags)
     
     # Set up clips structures
-    # TODO This has been altered somewhat!
     clips = []
 
     # Set up counters
@@ -141,9 +136,6 @@ def config_dataset_bm(params):
 
             iter_cnt[subject, nact] += 1
             
-            # TODO this doesn't make sense, moved it below...
-            #i += 1
-
             # Set up a new clip object
             clips[i].subject_id = subject
             clips[i].subject_name = subject_names[subject]
@@ -166,7 +158,6 @@ def config_dataset_bm(params):
             clips[i].name = '{}_{}_{}' \
                 .format(clips[i].subject_name, \
                 a[2], clips[i].iteration)
-            # ... here
             i += 1
             
             rosbags[v].codenames.append(clips[i].name)
@@ -195,7 +186,7 @@ def config_dataset_bm(params):
     for i, tid in enumerate(test_subj_ids):
         splits[i].testing = idx_sl(clips, 'subject_id', tid)
 
-        # TODO what is this?
+        # TODO what is this? -> must be in train, but NOT in test
         splits[i].training = \
                 idx_sl(clips, 'subject_id', tid, negate=True)
         
