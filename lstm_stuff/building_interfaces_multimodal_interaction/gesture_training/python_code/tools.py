@@ -4,8 +4,19 @@
 
 import os
 import numpy as np
+import pickle as pkl
 
 # Functions
+
+def load_features(clip, params):
+    """
+    Load a pickle-serialized feature set.
+    Note the file assumption - not .mat, .pkl.
+    """
+    return pkl.load(os.path.join( \
+            params.paths.features, \
+            "{}.pkl".format(clip.name)))
+
 
 def import_data(file_name, group_by='CG', dtype=np.float, delim=',', \
         miss_vals='', fill_vals=np.nan):
