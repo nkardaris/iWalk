@@ -6,14 +6,15 @@ import numpy as np
 
 # Functions
 
-def simple_deltas(data, request_dd=False):
+def simple_deltas(data, request_dd=False, \
+		filt1=np.array([-0.7488, -0.3744, 0, 0.3744, 0.7488]), \
+		filt2 = np.array([-0.375, 0, 0.375])):
+
     """
     BLASR delta computation.
 
     Input should be a numpy array.
     """
-    filt1 = np.array([-0.7488, -0.3744, 0, 0.3744, 0.7488])
-    filt2 = np.array([-0.375, 0, 0.375])
 
     lines, cols = data.shape
 
@@ -50,6 +51,15 @@ def simple_deltas(data, request_dd=False):
 def prepare_lstm(data, label, step, feat_type):
     """
     Function that sets up the LSTM training data for use by the model.
+
+	Inputs:
+		data: a list of numpy arrays
+		label: a list or numpy array of integers
+		step: an integer
+		feat_type: an integer, to act as an index of data
+	Outputs:
+		train_data: the data to be used for training
+		train_labels: the labels for each data batch
     """
     train_data = []
     train_labels = []
@@ -61,3 +71,8 @@ def prepare_lstm(data, label, step, feat_type):
         train_labels.append(label[i]-1) # why -1?
 
     return train_data, train_labels
+
+
+
+
+

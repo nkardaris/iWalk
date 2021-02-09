@@ -25,6 +25,8 @@ def run_online_exp(config_file, init_state=None):
     # Initialize the state if required
     if (init_state):
         params.state = init_state
+    else:
+        params.state = 0
 
     # Read the configuration file and start processing the data
     params = cp.config_parser(config_file)
@@ -35,6 +37,8 @@ def run_online_exp(config_file, init_state=None):
     pkl.dump(db_params, '{}_db_params.pkl'.format(params.basename))
     
     if (params.state < 1):
+        # If not already done, then drop the features in a .pkl file,
+        # after computing them based on the poses.
         pf.extract_poses_wrapper(params, db_params)
     
     # Set up paths and splits
@@ -44,11 +48,12 @@ def run_online_exp(config_file, init_state=None):
     params.reuse.features = True
 
     # Loop over all splits to do training & testing
-    acc_all = 0
+    accuracy_all = 0
     feats = []
     for i, s in enumerate(splits):
         print("\nAt split #{}: {}" \
                 .format(i, s.msg))
+        # Set up parameters and paths
         tri = s.training
         tr_clips = db_params.clips[tri]
         params.paths.training = os.path.join( \
@@ -63,19 +68,23 @@ def run_online_exp(config_file, init_state=None):
             for j, c in enumerate(tr_clips):
                 print("Loading features for clip #{} out of {}." \
                         .format(j, len(tr_clips)))
-                feats.append(np.array(tools.load_features(c, params)))
+                feats.append(tools.load_features(c, params))
             
         # LSTM training
         if params.state < 4:
             step = 2
             orig_idx = 0
+
+            # Note: feats is a list of numpy arrays and so is
+            #   train_data.
             train_data[orig_idx], train_label[orig_idx] = \
                     pl.prepare_lstm(feats, db_params.annotation[tri],\
                     step, orig_idx)
 
-            # TODO what is happening here
-            train_data = train_data[0]
-            train_label = train_label[0]
+            # TODO: check the following lines
+            # We only select the part we need and flatten it
+            train_data = train_data[0].flatten()
+            train_label = train_label[0].flatten()
             feats.clear()
         
         # LSTM testing
@@ -96,9 +105,9 @@ def run_online_exp(config_file, init_state=None):
                         pl.prepare_lstm(feats, db_params \
                         .annotation[tsi], step, orig_idx)
 
-                test_data = test_data[0]
-                test_label = test_label[0]
-
+                # TODO: these also need checking
+                test_data = test_data[0].flatten()
+                test_label = test_label[0].flatten()
                 feats.clear()
 
                 if params.state < 4:
@@ -130,25 +139,7 @@ def run_online_exp(config_file, init_state=None):
                         os.path.join(params.paths.testing, \
                         'results_long.pkl')
     print("\nTotal accuracy: {}".format(accuracy_all/len(splits)))
-                
+
 # Driver code
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 

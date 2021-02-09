@@ -126,8 +126,9 @@ def extract_poses_wrapper(params, db_params):
         clip_lens.append(len(feats[0]))
         
         # Instead of MatLab's parsave, use pickle serialization
-        pkl.dump(feats, \
-                os.paths.join(params.paths.features, clip.name))
+        pkl.dump(np.array(feats), \
+                os.paths.join(params.paths.features, "{}.pkl" \
+				.format(clip.name)))
 
     print("Number of pose frames (min, max): ({}, {})"
             .format(min(clip_lens), max(clip_lens)))

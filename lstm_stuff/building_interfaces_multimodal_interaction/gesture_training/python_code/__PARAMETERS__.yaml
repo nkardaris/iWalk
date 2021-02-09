@@ -1,20 +1,29 @@
 ### This is a list of parameters that are supposed to be read from a YAML file in this part of the system.
 
-basename: 'somename'
+basename: 'func_test_1'
 
 paths:
-    root: /path/to/project/root
-    code: /path/to/code/dir
+    root: /home/iasmanis/iWalk
+    code: /home/iasmanis/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code
     
     # these are optional
-    training: /path
-    testing: /other/path
-    features: /other/other/path
+    training: /home/iasmanis/Documents/nuketown/training
+    testing: /home/iasmanis/Documents/nuketown/testing
+    features: /home/iasmanis/Documents/nuketown/features
 reuse:
     features: 1 # boolean
 
 features:
-    path: /path
+    path: /home/iasmanis/Documents/nuketown/features
+dataset:
+  name: 'db_func_test_1'
+  vocabulary_full: ['Action1', 'Action2', 'ActionX']
+  vocabulary: ['Action1', 'Action2', 'Action3', 'ActionX']
+  background_model: True
+  files_list: /home/iasmanis/Documents/nuketown/sample_files_list.txt
+  subjects: ['Person A', 'Person B', 'Person C', 'Person D']
+  extracted_frames_path: /home/iasmanis/Documents/nuketown/frames
+  training: ['Person A', 'Person B', 'Person C']
+  testing: ['Person B', 'Person C', 'Person D']
 
-vocabulary_full: -1 # probably a path, not sure
-    # TODO fill this out with data from config_dataset_bm
+
