@@ -2,86 +2,62 @@
 
 # Imports
 
-import os
-
-import pickle as pkl
 import numpy as np
-
-import config_parser as cp
-import config_dataset_bm as cdb
-import pose_formatting as pf
-import tools
 
 # Functions
 
-def run_online_exp(config_file):
+def simple_deltas(data, request_dd=False):
     """
-    Manager function for running a full experiment. Takes
-    a YAML configuration file as input and executes all
-    necessary steps to produce the output.
+    BLASR delta computation.
+
+    Input should be a numpy array.
     """
+    filt1 = np.array([-0.7488, -0.3744, 0, 0.3744, 0.7488])
+    filt2 = np.array([-0.375, 0, 0.375])
 
-    # Read the configuration file and start processing the data
-    params = cp.config_parser(config_file)
-    pkl.dump(params, '{}_params.pkl'.format(params.basename))
+    lines, cols = data.shape
 
-    if (params.state < 0.5):
-        pf.post_process(params)
+    # TODO this is odd
+    if True: #(cols > lines):   -> always transposing, why?
+        data = data.transpose()
+        lines, cols = data.shape
+        rever = True
+    else:
+        rever = False
 
-    # Set up the dataset
-    db_params = cdb.config_dataset_bm(params.dataset)
-    pkl.dump(db_params, '{}_db_params.pkl'.format(params.basename))
-    
-    if (params.state < 1):
-        # TODO this assumes pose is required
-        fewp.feature_extraction_wrapper_pose(params, db_params)
-    
-    # Set up paths and splits
-    params.paths.training_root = params.paths.training
-    params.paths.testing_root = params.paths.testing
-    params.paths.encodings_root = params.paths.encodings
-    splits = db_params.splits
-    params.reuse.features = True
+    delta = np.zeros(data.shape)
+    ddelta = np.zeros(data.shape)
 
-    for i, s in enumerate(splits):
-        print("\nAt split #{}: {}" \
-                .format(i, s.msg))
-        tri = s.training
-        tr_clips = db_params.clips(tri)
-        params.paths.training = os.path.join( \
-                params.paths.training_root, \
-                s.name)
-        params.paths.testing = os.path.join( \
-                params.paths.testing_root, \
-                s.name)
-        tools.check_paths(params.paths.training, 'create')
-        tools.check_paths(params.paths.testing, 'create')
-        tools.check_paths(params.paths.encodings, 'create')
+    for i in range(2, lines-2):
+        for j in range(cols):
+            delta[j, i] = np.dot(filt1, data[j, i-2:i+3])
 
-        # Feature retrieval
-        if params.state < 3:
-            pass
-        #TODO This contains parallelization!
-        # -> what python library should we use?
+    if (not request_dd):
+        feats = np.concatenate((data, delta))
 
-# Driver code
+    else:
+        for i in range(3, lines-3):
+            for j in range(cols):
+                ddelta[j, i] = np.dot(filt2, data[j, i-1:i+2])
+        feats = np.concatenate((data, delta, ddelta))
+
+    if (rever):
+        feats = feats.transpose()
+
+    return feats
 
 
+def prepare_lstm(data, label, step, feat_type):
+    """
+    Function that sets up the LSTM training data for use by the model.
+    """
+    train_data = []
+    train_labels = []
+    for i, d in enumerate(data):
+        d[feat_type] = simple_deltas(d[feat_type])
 
+        td_idxs = slice(0:step:d[feat_type].shape[0])
+        train_data.append(d[feat_type][td_idxs, :])
+        train_labels.append(label[i]-1) # why -1?
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    return train_data, train_labels
