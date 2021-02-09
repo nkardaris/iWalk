@@ -130,7 +130,7 @@ def run_online_exp(config_file, init_state=None):
                         os.path.join(params.paths.testing, \
                         'results_long.pkl')
     print("\nTotal accuracy: {}".format(accuracy_all/len(splits)))
-
+                
 # Driver code
 
 
