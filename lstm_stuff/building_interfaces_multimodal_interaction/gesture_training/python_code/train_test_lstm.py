@@ -3,6 +3,7 @@
 # Imports
 
 import os
+import argparse
 
 import pickle as pkl
 import numpy as np
@@ -15,26 +16,28 @@ import tools
 
 # Functions
 
-def run_online_exp(config_file, init_state=None):
+def train_test_lstm(config_file, init_state=None):
     """
     Manager function for running a full experiment. Takes
     a YAML configuration file as input and executes all
     necessary steps to produce the output.
     """
 
+    # Read the configuration file and start processing the data
+    params = cp.read_params(config_file)
+
     # Initialize the state if required
     if (init_state):
         params.state = init_state
     else:
         params.state = 0
-
-    # Read the configuration file and start processing the data
-    params = cp.config_parser(config_file)
-    pkl.dump(params, '{}_params.pkl'.format(params.basename))
+    with open('{}_params.pkl'.format(params.basename), 'wb') as fdump:
+        pkl.dump(params, fdump)
 
     # Set up the dataset
     db_params = cdb.config_dataset_bm(params.dataset)
-    pkl.dump(db_params, '{}_db_params.pkl'.format(params.basename))
+    with open('{}_db_params.pkl'.format(params.basename), 'wb') as fdump:
+        pkl.dump(db_params, fdump)
     
     if (params.state < 1):
         # If not already done, then drop the features in a .pkl file,
@@ -111,9 +114,10 @@ def run_online_exp(config_file, init_state=None):
                 feats.clear()
 
                 if params.state < 4:
-                    pkl.dump([train_data, train_label, test_data, \
-                            test_label], os.path.join( \
-                            params.paths.training, 'dataLSTM.pkl')
+                    with open(os.path.join(params.paths.training, \
+                            'dataLSTM.pkl'), 'wb') as fdump:
+                        pkl.dump([train_data, train_label, test_data, \
+                                test_label], fdump)
                     train_data.clear()
                     test_data.clear()
                     train_label.clear()
@@ -125,7 +129,7 @@ def run_online_exp(config_file, init_state=None):
             if params.state >= 5:
                 results = pkl.load(os.path.join( \
                         params.paths.training,
-                        'lstm_res_att_late.pkl')
+                        'lstm_res_att_late.pkl'))
                 test_label = results["target"].transpose() \
                         .astype(np.float)
                 classes = results["classes"].transpose()+1
@@ -135,11 +139,20 @@ def run_online_exp(config_file, init_state=None):
                 acccuracy_all = accuracy_all + accuracy
                 conf_mat = conf_mat_multi(classes, test_label+1, \
                         db_params.num.classes)
-                pkl.dump([accuracy, conf_mat, classes, probs], \
-                        os.path.join(params.paths.testing, \
-                        'results_long.pkl')
+                with open(os.path.join(params.paths.testing, \
+                        'results_long.pkl', 'wb')) as fdump:
+                    pkl.dump([accuracy, conf_mat, classes, probs], \
+                            fdump)
     print("\nTotal accuracy: {}".format(accuracy_all/len(splits)))
 
 # Driver code
 
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser('''
+        Test and/or train the model with data for a specific config.    
+    ''')
+    parser.add_argument('config', help='the configuration file (YAML format)')
+    parser.add_argument('--start_state', '-s', default=0, help='the initial state (see config for more details)')
 
+    args = parser.parse_args()
+    train_test_lstm(args.config, init_state=args.start_state)

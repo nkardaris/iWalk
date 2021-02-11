@@ -66,7 +66,7 @@ def prepare_lstm(data, label, step, feat_type):
     for i, d in enumerate(data):
         d[feat_type] = simple_deltas(d[feat_type])
 
-        td_idxs = slice(0:step:d[feat_type].shape[0])
+        td_idxs = slice(0, d[feat_type].shape[0], step)
         train_data.append(d[feat_type][td_idxs, :])
         train_labels.append(label[i]-1) # why -1?
 

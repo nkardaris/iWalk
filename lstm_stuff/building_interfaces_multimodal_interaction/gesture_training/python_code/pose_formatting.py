@@ -94,9 +94,9 @@ def extract_poses(clip, params, flip_str='_flipped'):
 
     # CAREFUL: loop boundaries are inclusive!
     for i in range(clip.startFrame, clip.endFrame+1):
-        pose = body_points(max(i, 0), :)    # what is this indexing??
+        pose = body_points[max(i, 0), :]    # what is this indexing??
         joints[0][counter, :] = process_pose(pose, feat_dim)
-        pose = body_points_flip(max(i, 0), :)
+        pose = body_points_flip[max(i, 0), :]
         joints[1][counter, :] = process_pose(pose, feat_dim)
         counter += 1
 
@@ -116,10 +116,9 @@ def extract_poses_wrapper(params, db_params):
             params.data_post_process.frame_stride
     
     clip_lens = []
-    for c in range(len(db_params.clips)):
+    for i, clip in enumerate(db_params.clips):
         print("Computing pose features for clip #{}..."
-                .format(c))
-        clip = db_params.clips(c)
+                .format(i))
         feats = extract_pose(clip, params.features)
         print("Number of pose frames is: {}"
                 .format(len(feats[0])))

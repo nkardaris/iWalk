@@ -65,10 +65,10 @@ def config_dataset_bm(params):
     with open(rosbags_list, 'r') as frl:
         raw_data = [line.strip().split() for line in frl]
         for l in raw_data:
-            rosbags.append(munch.Munch.fromDict( \
+            rosbags.append(munch.Munch.fromDict({ \
                     'subject_name': l[0], \
                     'file': l[1], \
-                    'annotation_file': l[2]))
+                    'annotation_file': l[2]}))
     
     # A few numbers
     n_classes = len(actions)
@@ -79,9 +79,8 @@ def config_dataset_bm(params):
     clips = []
 
     # Set up counters
-    i = 0
-    iter_cnt = np.zeros(n_subjects, len(actions))
-    iter_cnt_full = np.zeros(n_subjects, len(actions_full))
+    iter_cnt = np.zeros((n_subjects, len(actions)))
+    iter_cnt_full = np.zeros((n_subjects, len(actions_full)))
 
     # Loop over all videos
     for v in range(n_vids):
@@ -100,10 +99,10 @@ def config_dataset_bm(params):
         annotation = []
         with open(rosbags[v].annotation_file, 'r') as fid:
             annotation = [line.strip().split() for line in fid]
-        
+
         # If the number of clips is limited, enforce it randomly
         if (hasattr(params, 'clip_limit')):
-            if (params.clip_limit < len(annotation):
+            if (params.clip_limit < len(annotation)):
                 annotation = np.random.choice( \
                         annotation, size=params.clip_limit, \
                         replace=False)
@@ -115,13 +114,14 @@ def config_dataset_bm(params):
         rosbags[v].lables = []
         rosbags[v].settings = []
 
-        # Loop over all annotations
         #segment_counter = 0
-        clips.append([munch.Munch.fromDict( \
-                'subject_id': -1, 'subject_name': '', 'rosbag': '', \
-                'class_label': '', 'iteration': -1)]*len(annotation))
-        for a in annotation:
-            # each should contain just 3 elements
+
+        # Make room for new clips object list
+        clips.append([])
+
+        # Loop over all annotations
+        for i, a in enumerate(annotation):
+            # Each 'a' should contain just 3 elements
             try:
                 nact = actions.index(a[2])
             except ValueError:
@@ -131,41 +131,57 @@ def config_dataset_bm(params):
                     nact = actions.index('bm')
                     nact_real = actions_full.index(a[2])
                     iter_cnt_full[subject, nact_real] += 1
-                else:
+                else:   # fully unknown, skip
                     continue
+
+            print(subject)
+            print(subject_names[subject])
+            print(rosbag)
+            print(a[0])
+            print(a[1])
+            print(nact)
 
             iter_cnt[subject, nact] += 1
             
             # Set up a new clip object
-            clips[i].subject_id = subject
-            clips[i].subject_name = subject_names[subject]
-            clips[i].rosbag = rosbag
-            clips[i].frames = os.path.join( \
+            clips[-1].append(munch.Munch.fromDict({ \
+                'subject_id': -1, 'subject_name': '', 'rosbag': '', \
+                'class_label': '', 'iteration': -1}))
+            clips[-1][i].subject_id = subject
+            clips[-1][i].subject_name = subject_names[subject]
+            clips[-1][i].rosbag = rosbag
+            clips[-1][i].frames = os.path.join( \
                     params.extracted_frames_path, \
                     rosbag_basename, \
                     'image{:06}.png')
-            clips[i].startFrame = float(a[0])
-            clips[i].endFrame = float(a[1])
+            clips[-1][i].startFrame = float(a[0])
+            clips[-1][i].endFrame = float(a[1])
 
             if (bm and actions[nact] == 'bm'):
-                clips[i].class_label = 'bm'
-                clips[i].iteration = iter_cnt_full[subject, nact_real]
+                clips[-1][i].class_label = 'bm'
+                clips[-1][i].iteration = iter_cnt_full[subject, nact_real]
             else:
-                clips[i].class_label = a[2]
-                clips[i].iteration = iter_cnt[subject, nact]
+                clips[-1][i].class_label = a[2]
+                clips[-1][i].iteration = iter_cnt[subject, nact]
 
-            clips[i].class = nact
-            clips[i].name = '{}_{}_{}' \
+            clips[-1][i].class_label = nact
+            clips[-1][i].name = '{}_{}_{}' \
                 .format(clips[i].subject_name, \
                 a[2], clips[i].iteration)
-            i += 1
+
+            print(clips[-1][i])
             
             rosbags[v].codenames.append(clips[i].name)
             rosbags[v].start_times.append(a[0])
             rosbags[v].end_times.append(a[1])
             rosbags[v].labels.append(a[2])
             #segment_counter += 1
-    
+        
+        # wipe any zero-length clip lists
+        #for i, cl in enumerate(clips):
+        #    if len(cl) == 0:
+        #        del(clips[i])
+
     # Set up training/testing parameters
     if (hasattr(params, 'training') and \
             hasattr(params, 'testing')):
@@ -179,9 +195,13 @@ def config_dataset_bm(params):
         test_subj_ids = subject_ids
         train_subj_ids = subject_ids
 
+    print(type(clips))
+    print(type(clips[0]))
+    print(type(clips[0][0]))
+
     # Prepare the hold-out sets
-    splits = [ munch.Munch.fromDict( \
-            'training': -1, 'testing': -1, 'name': '') \
+    splits = [ munch.Munch.fromDict({ \
+            'training': -1, 'testing': -1, 'name': ''}) \
             ] * len(test_subj_ids)
     for i, tid in enumerate(test_subj_ids):
         splits[i].testing = idx_sl(clips, 'subject_id', tid)
@@ -199,7 +219,7 @@ def config_dataset_bm(params):
     # Set up the database parameters to return
     db_params = munch.Munch;
     db_params.clips = clips
-    db_params.annotation = [c.class for c in clips]
+    db_params.annotation = [c.class_label for c in clips]
     db_params.classes = list(range(n_classes))
     db_params.class_labels = actions
     db_params.subjects = subject_ids

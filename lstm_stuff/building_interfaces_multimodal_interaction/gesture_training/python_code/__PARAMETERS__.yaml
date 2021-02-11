@@ -17,13 +17,13 @@ features:
     path: /home/iasmanis/Documents/nuketown/features
 dataset:
   name: 'db_func_test_1'
-  vocabulary_full: ['Action1', 'Action2', 'ActionX']
-  vocabulary: ['Action1', 'Action2', 'Action3', 'ActionX']
+  vocabulary_full: ['AvoidObstacle','ComeCloser','ComeHere','GoAway','GoStraight','GoThroughDoor','Help','LetsGo','PerformTask','Stop','TurnLeft','TurnRight','WantSitDown','WantStandUp','WhereAmI','Yes','No','Park']
+  vocabulary: ['AvoidObstacle','ComeCloser','ComeHere','GoAway','GoStraight','GoThroughDoor','Help','LetsGo','PerformTask','Stop','TurnLeft','TurnRight','WantSitDown','WantStandUp','WhereAmI','Yes','No','Park']
   background_model: True
-  files_list: /home/iasmanis/Documents/nuketown/sample_files_list.txt
-  subjects: ['Person A', 'Person B', 'Person C', 'Person D']
+  files_list: /home/iasmanis/Documents/nuketown/annot_lists/list_3.txt
+  subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
   extracted_frames_path: /home/iasmanis/Documents/nuketown/frames
-  training: ['Person A', 'Person B', 'Person C']
-  testing: ['Person B', 'Person C', 'Person D']
+  training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19']
+  testing: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm20']
 
 
