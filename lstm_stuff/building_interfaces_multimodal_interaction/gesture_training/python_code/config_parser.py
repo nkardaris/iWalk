@@ -59,7 +59,7 @@ def sanitize(params):
     #            params.paths.root, 'logs')
 
     # TODO - uncomment for full functionality
-    #check_paths(params.paths, 'create')
+    check_paths(params.paths, 'create')
     params.features.path = params.paths.features
 
     return params

@@ -29,9 +29,9 @@ def idx_sl(struct_list, attribute, value, negate=False):
     tars = [getattr(elem, attribute) for elem in struct_list]
     
     if (not negate):
-        return [i for i in len(tars) if tars[i] == value]
+        return [i for i in range(len(tars)) if tars[i] == value]
     else:
-        return [i for i in len(tars) if tars[i] != value]
+        return [i for i in range(len(tars)) if tars[i] != value]
 
 
 def config_dataset_bm(params):
@@ -111,16 +111,17 @@ def config_dataset_bm(params):
         rosbags[v].codenames = []
         rosbags[v].start_times = []
         rosbags[v].end_times = []
-        rosbags[v].lables = []
+        rosbags[v].labels = []
         rosbags[v].settings = []
 
         #segment_counter = 0
 
         # Make room for new clips object list
-        clips.append([])
+        #clips.append([])
 
         # Loop over all annotations
-        for i, a in enumerate(annotation):
+        i = 0
+        for a in annotation:
             # Each 'a' should contain just 3 elements
             try:
                 nact = actions.index(a[2])
@@ -134,47 +135,48 @@ def config_dataset_bm(params):
                 else:   # fully unknown, skip
                     continue
 
-            print(subject)
-            print(subject_names[subject])
-            print(rosbag)
-            print(a[0])
-            print(a[1])
-            print(nact)
+            #print(clips)
+            #print(subject)
+            #print(subject_names[subject])
+            #print(rosbag)
+            #print(a[0])
+            #print(a[1])
+            #print(nact)
 
             iter_cnt[subject, nact] += 1
             
             # Set up a new clip object
-            clips[-1].append(munch.Munch.fromDict({ \
+            clips.append(munch.Munch.fromDict({ \
                 'subject_id': -1, 'subject_name': '', 'rosbag': '', \
                 'class_label': '', 'iteration': -1}))
-            clips[-1][i].subject_id = subject
-            clips[-1][i].subject_name = subject_names[subject]
-            clips[-1][i].rosbag = rosbag
-            clips[-1][i].frames = os.path.join( \
+            clips[i].subject_id = subject
+            clips[i].subject_name = subject_names[subject]
+            clips[i].rosbag = rosbag
+            clips[i].frames = os.path.join( \
                     params.extracted_frames_path, \
                     rosbag_basename, \
                     'image{:06}.png')
-            clips[-1][i].startFrame = float(a[0])
-            clips[-1][i].endFrame = float(a[1])
+            clips[i].startFrame = float(a[0])
+            clips[i].endFrame = float(a[1])
 
             if (bm and actions[nact] == 'bm'):
-                clips[-1][i].class_label = 'bm'
-                clips[-1][i].iteration = iter_cnt_full[subject, nact_real]
+                clips[i].class_label = 'bm'
+                clips[i].iteration = iter_cnt_full[subject, nact_real]
             else:
-                clips[-1][i].class_label = a[2]
-                clips[-1][i].iteration = iter_cnt[subject, nact]
+                clips[i].class_label = a[2]
+                clips[i].iteration = iter_cnt[subject, nact]
 
-            clips[-1][i].class_label = nact
-            clips[-1][i].name = '{}_{}_{}' \
+            clips[i].class_label = nact
+            clips[i].name = '{}_{}_{}' \
                 .format(clips[i].subject_name, \
                 a[2], clips[i].iteration)
 
-            print(clips[-1][i])
-            
+            #print(clips[i])
             rosbags[v].codenames.append(clips[i].name)
             rosbags[v].start_times.append(a[0])
             rosbags[v].end_times.append(a[1])
             rosbags[v].labels.append(a[2])
+            i += 1
             #segment_counter += 1
         
         # wipe any zero-length clip lists
@@ -195,9 +197,9 @@ def config_dataset_bm(params):
         test_subj_ids = subject_ids
         train_subj_ids = subject_ids
 
-    print(type(clips))
-    print(type(clips[0]))
-    print(type(clips[0][0]))
+    #print(type(clips))
+    #print(type(clips[0]))
+    #print(type(clips[0][0]))
 
     # Prepare the hold-out sets
     splits = [ munch.Munch.fromDict({ \
@@ -208,7 +210,7 @@ def config_dataset_bm(params):
 
         non_test_clips = idx_sl(clips, 'subject_id', tid, negate=True)
         splits[i].training = [n for n in non_test_clips \
-                if n.subject_id in training_subject_ids]
+                if clips[n].subject_id in train_subj_ids]
         
         splits[i].test_subject = tid
         splits[i].name = 'test_{}'.format( \

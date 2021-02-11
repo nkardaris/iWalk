@@ -5,6 +5,7 @@
 import os
 import pickle as pkl
 import numpy as np
+import numpy.matlib
 
 import tools
 
@@ -15,7 +16,7 @@ def process_poses(pose, feat_dim, \
         feat_dim_tar=25,
         orig_idx=8,
         len_norm_idx=[12,9],
-        cut_slice=slice(15)):
+        slice_start=0, slice_end=15):
     """
     This function converts poses to an appropriate format.
 
@@ -34,6 +35,7 @@ def process_poses(pose, feat_dim, \
         dim = 2
     else:
         dim = 3
+    cut_slice = slice(slice_start, slice_end)
     joints_raw = np.reshape(pose, (dim, feat_dim_tar)) \
             .transpose()[cut_slice, :]
 
@@ -63,7 +65,7 @@ def process_poses(pose, feat_dim, \
         
     else:
         print("CAUTION (@process_poses): some check failed, returning zeroed poses.")
-        joints = np.zeros(1, dim*feat_dim_tar)
+        joints = np.zeros((1, dim*(slice_end-slice_start)))
 
     return joints
 
@@ -77,9 +79,9 @@ def extract_poses(clip, params, flip_str='_flipped'):
     # Read from file
     body_points = tools.import_data(clip.rosbag)
     feat_dim = body_points.shape[1]
-    filepath = clip.rosbag
 
     # Prepare for the flipped version
+    filepath = clip.rosbag
     file_dir, file_full = os.path.split(filepath)
     file_name, file_ext = os.path.splitext(file_full)
     points_flip_name = os.path.join(file_dir, \
@@ -88,16 +90,24 @@ def extract_poses(clip, params, flip_str='_flipped'):
     # Read from flipped file
     body_points_flip = tools.import_data(points_flip_name)
 
+    # Get the clip frame boundaries
+    csf = int(clip.startFrame)
+    cef = int(clip.endFrame)
+    
     # Now process and store results in joints object
-    joints = [] # a list of length 2, containing two 2D numpy arrays
-    counter = 0
+    
+    # joints is a length 2 list containing numpy arrays,
+    # the first for regular and the second for flipped videos
+    exp_feat_shape = (cef-csf+1, 45)    # WARING - hardcoded, sorry
+    joints = [np.zeros(exp_feat_shape)] * 2
 
     # CAREFUL: loop boundaries are inclusive!
-    for i in range(clip.startFrame, clip.endFrame+1):
+    counter = 0
+    for i in range(csf, cef+1):
         pose = body_points[max(i, 0), :]    # what is this indexing??
-        joints[0][counter, :] = process_pose(pose, feat_dim)
+        joints[0][counter, :] = process_poses(pose, feat_dim)
         pose = body_points_flip[max(i, 0), :]
-        joints[1][counter, :] = process_pose(pose, feat_dim)
+        joints[1][counter, :] = process_poses(pose, feat_dim)
         counter += 1
 
     # Return joints as the output
@@ -112,22 +122,26 @@ def extract_poses_wrapper(params, db_params):
     """
     
     # Parameter update
-    params.features.frame_stride = \
-            params.data_post_process.frame_stride
+    # TODO: this is completely missing, what value should it have?
+    if (hasattr(params, 'data_post_process')):
+        params.features.frame_stride = \
+                params.data_post_process.frame_stride
+    else:
+        params.features.frame_stride = 1
     
     clip_lens = []
     for i, clip in enumerate(db_params.clips):
         print("Computing pose features for clip #{}..."
                 .format(i))
-        feats = extract_pose(clip, params.features)
+        feats = extract_poses(clip, params.features)
         print("Number of pose frames is: {}"
                 .format(len(feats[0])))
         clip_lens.append(len(feats[0]))
         
         # Instead of MatLab's parsave, use pickle serialization
-        pkl.dump(np.array(feats), \
-                os.paths.join(params.paths.features, "{}.pkl" \
-				.format(clip.name)))
+        with open(os.path.join(params.paths.features, "{}.pkl" \
+                .format(clip.name)), 'wb') as fdump:
+            pkl.dump(np.array(feats), fdump)
 
     print("Number of pose frames (min, max): ({}, {})"
             .format(min(clip_lens), max(clip_lens)))
