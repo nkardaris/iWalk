@@ -90,7 +90,7 @@ def config_dataset_bm(params):
             continue
 
         # Find the rosbag
-        rosbag = rosbags[v].file
+        rosbag = rosbags[v].file # extract the file path
         _, rosbag_basename = os.path.split(rosbag)
         subject = subject_ids[subject_names \
                 .index(rosbags[v].subject_name)]
@@ -101,6 +101,7 @@ def config_dataset_bm(params):
             annotation = [line.strip().split() for line in fid]
 
         # If the number of clips is limited, enforce it randomly
+	# TODO is sorting required here?
         if (hasattr(params, 'clip_limit')):
             if (params.clip_limit < len(annotation)):
                 annotation = np.random.choice( \
@@ -149,37 +150,36 @@ def config_dataset_bm(params):
             clips.append(munch.Munch.fromDict({ \
                 'subject_id': -1, 'subject_name': '', 'rosbag': '', \
                 'class_label': '', 'iteration': -1}))
-            clips[i].subject_id = subject
-            clips[i].subject_name = subject_names[subject]
-            clips[i].rosbag = rosbag
-            clips[i].frames = os.path.join( \
+            clips[-1].subject_id = subject
+            clips[-1].subject_name = subject_names[subject]
+            clips[-1].rosbag = rosbag
+            clips[-1].frames = os.path.join( \
                     params.extracted_frames_path, \
                     rosbag_basename, \
                     'image{:06}.png')
-            clips[i].startFrame = float(a[0])
-            clips[i].endFrame = float(a[1])
+            clips[-1].startFrame = float(a[0])
+            clips[-1].endFrame = float(a[1])
 
             if (bm and actions[nact] == 'bm'):
-                clips[i].class_label = 'bm'
-                clips[i].iteration = iter_cnt_full[subject, nact_real]
+                clips[-1].class_label = 'bm'
+                clips[-1].iteration = iter_cnt_full[subject, nact_real]
             else:
-                clips[i].class_label = a[2]
-                clips[i].iteration = iter_cnt[subject, nact]
+                clips[-1].class_label = a[2]
+                clips[-1].iteration = iter_cnt[subject, nact]
 
-            clips[i].class_label = nact
-            clips[i].name = '{}_{}_{}' \
-                .format(clips[i].subject_name, \
-                a[2], clips[i].iteration)
+            clips[-1].class_label = nact
+            clips[-1].name = '{}_{}_{}' \
+                .format(clips[-1].subject_name, \
+                a[2], clips[-1].iteration)
 
-            #print(clips[i])
-            rosbags[v].codenames.append(clips[i].name)
+            
+            rosbags[v].codenames.append(clips[-1].name)
             rosbags[v].start_times.append(a[0])
             rosbags[v].end_times.append(a[1])
             rosbags[v].labels.append(a[2])
             i += 1
             #segment_counter += 1
-        
-        # wipe any zero-length clip lists
+                    # wipe any zero-length clip lists
         #for i, cl in enumerate(clips):
         #    if len(cl) == 0:
         #        del(clips[i])
@@ -200,6 +200,8 @@ def config_dataset_bm(params):
     #print(type(clips))
     #print(type(clips[0]))
     #print(type(clips[0][0]))
+    
+    #print([(c.rosbag != '') for c in clips])
 
     # Prepare the hold-out sets
     splits = [ munch.Munch.fromDict({ \

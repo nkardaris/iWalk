@@ -4,6 +4,7 @@
 
 import os
 import pickle as pkl
+import multiprocessing as mp
 import numpy as np
 import numpy.matlib
 
@@ -49,6 +50,7 @@ def process_poses(pose, feat_dim, \
             - joints_raw[len_norm_idx[1], :])
 
     # check if everything is clear and normalize the joints
+    flag = 0
     if (not np.isnan(sum(orig[0,:])) \
             and not np.isnan(len_norm) \
             and abs(len_norm) > 1e-5):
@@ -64,10 +66,17 @@ def process_poses(pose, feat_dim, \
         joints = joints_raw.flatten()
         
     else:
-        print("CAUTION (@process_poses): some check failed, returning zeroed poses.")
+        if np.isnan(sum(orig[0, :])):
+            flag += 1
+        if np.isnan(len_norm):
+            flag += 10
+        if abs(len_norm) <= 1e-5:
+            flag += 100
+        #print("CAUTION (@process_poses): check failed (code: {}), returning zeroed poses." \
+        #        .format(flag))
         joints = np.zeros((1, dim*(slice_end-slice_start)))
 
-    return joints
+    return (flag == 0), joints
 
 
 
@@ -77,6 +86,7 @@ def extract_poses(clip, params, flip_str='_flipped'):
     """
 
     # Read from file
+    print("File is: "+clip.rosbag)
     body_points = tools.import_data(clip.rosbag)
     feat_dim = body_points.shape[1]
 
@@ -98,23 +108,33 @@ def extract_poses(clip, params, flip_str='_flipped'):
     
     # joints is a length 2 list containing numpy arrays,
     # the first for regular and the second for flipped videos
-    exp_feat_shape = (cef-csf+1, 45)    # WARING - hardcoded, sorry
+    exp_feat_shape = (cef-csf+1, 45)    # WARNING - hardcoded, sorry
     joints = [np.zeros(exp_feat_shape)] * 2
 
     # CAREFUL: loop boundaries are inclusive!
     counter = 0
+    zero_cnt = 0
+    zero_flip_cnt = 0
     for i in range(csf, cef+1):
         pose = body_points[max(i, 0), :]    # what is this indexing??
-        joints[0][counter, :] = process_poses(pose, feat_dim)
+        nzero, joints[0][counter, :] = process_poses(pose, feat_dim)
+        if not nzero:
+            zero_cnt += 1
         pose = body_points_flip[max(i, 0), :]
-        joints[1][counter, :] = process_poses(pose, feat_dim)
+        nzero, joints[1][counter, :] = process_poses(pose, feat_dim)
+        if not nzero:
+            zero_flip_cnt += 1
         counter += 1
+
+    print("Out of {} frames, {} normal and {} flipped had zero-poses ({:.3f}%)." \
+            .format(counter, zero_cnt, zero_flip_cnt, \
+            (zero_cnt+zero_flip_cnt)/counter/2*100))
 
     # Return joints as the output
     return joints
 
 
-def extract_poses_wrapper(params, db_params):
+def extract_poses_wrapper(params, db_params, debug_start=None):
     """
     This function basically wrapps the functionality
     of the extract_poses function, by applying
@@ -130,19 +150,55 @@ def extract_poses_wrapper(params, db_params):
         params.features.frame_stride = 1
     
     clip_lens = []
-    for i, clip in enumerate(db_params.clips):
-        print("Computing pose features for clip #{}..."
-                .format(i))
-        feats = extract_poses(clip, params.features)
-        print("Number of pose frames is: {}"
-                .format(len(feats[0])))
-        clip_lens.append(len(feats[0]))
-        
-        # Instead of MatLab's parsave, use pickle serialization
-        with open(os.path.join(params.paths.features, "{}.pkl" \
-                .format(clip.name)), 'wb') as fdump:
-            pkl.dump(np.array(feats), fdump)
 
+    # If we aren't debugging, multithread!
+    if (not debug_start):
+        print('Beginning parallel pool of order {} for feature extraction' \
+                .format(mp.cpu_count()//2))
+
+        # setup parallel pool
+        pool = mp.Pool(mp.cpu_count()//2)
+
+        # dispatch computations
+        result_feats = pool.starmap(extract_poses, \
+                [(clip, params.features) for clip in db_params.clips])
+
+        # wrap up
+        pool.close()
+        pool.join()
+
+        # post process results and save to disk
+        for i, feats in enumerate(result_feats):
+            print('Clip #{} has {} frames.' \
+                    .format(i, len(feats[0])))
+            clip_lens.append(len(feats[0]))
+            # Instead of MatLab's parsave, use pickle serialization
+            clip = db_params.clips[i]
+            with open(os.path.join(params.paths.features, "{}.pkl" \
+                    .format(clip.name)), 'wb') as fdump:
+                pkl.dump(np.array(feats), fdump)
+    else:
+        # else debug the data serially
+        for i, clip in enumerate(db_params.clips):
+
+            # skip unnecessary
+            if (i<debug_start):
+                continue
+            
+            print("Computing pose features for clip #{}..."
+                    .format(i))
+            feats = extract_poses(clip, params.features)
+            print("Number of pose frames is: {}"
+                    .format(len(feats[0])))
+            clip_lens.append(len(feats[0]))
+
+            # Instead of MatLab's parsave, use pickle serialization
+            with open(os.path.join(params.paths.features, "{}.pkl" \
+                    .format(clip.name)), 'wb') as fdump:
+                pkl.dump(np.array(feats), fdump)
+
+
+        
     print("Number of pose frames (min, max): ({}, {})"
             .format(min(clip_lens), max(clip_lens)))
 
