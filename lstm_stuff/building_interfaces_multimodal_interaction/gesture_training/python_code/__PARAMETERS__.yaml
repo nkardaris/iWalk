@@ -25,15 +25,18 @@ dataset:
   files_list: /home/iasmanis/Documents/nuketown/annot_lists/list_5.txt
   subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
   extracted_frames_path: /home/iasmanis/Documents/nuketown/frames
-  training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19']
-  testing: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm20']
+  # the entire list is as follows:
+  # ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
+  training: ['norm6', 'norm7']
+  testing: ['norm6', 'norm7']
 
 ## states
 # 0: nothing has been done
 # 1: parameters set up
 # 2: db_parameters set up
-# 3: features ready, executing training/testing
-state: 0
+# 3: features ready, setting up training/testing
+# 4: train/test data ready, beginning execution
+state: 3
 
 # Operations to execute in state 3
 train: True

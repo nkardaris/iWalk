@@ -13,9 +13,9 @@ def load_features(clip, params):
     Load a pickle-serialized feature set.
     Note the file assumption - not .mat, .pkl.
     """
-    return pkl.load(os.path.join( \
-            params.paths.features, \
-            "{}.pkl".format(clip.name)))
+    with open(os.path.join(params.paths.features, \
+            "{}.pkl".format(clip.name)), 'rb') as fload:
+        return pkl.load(fload)
 
 
 def import_data(file_name, group_by='CG', dtype=np.float, delim=',', \

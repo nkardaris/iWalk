@@ -16,12 +16,12 @@ def simple_deltas(data, request_dd=False, \
     Input should be a numpy array.
     """
 
-    lines, cols = data.shape
+    cols, lines = data.shape
 
     # TODO this is odd
     if True: #(cols > lines):   -> always transposing, why?
         data = data.transpose()
-        lines, cols = data.shape
+        cols, lines = data.shape
         rever = True
     else:
         rever = False
@@ -63,14 +63,16 @@ def prepare_lstm(data, label, step, feat_type):
     """
     train_data = []
     train_labels = []
-    for i, d in enumerate(data):
-        d[feat_type] = simple_deltas(d[feat_type])
 
-        td_idxs = slice(0, d[feat_type].shape[0], step)
-        train_data.append(d[feat_type][td_idxs, :])
+    for i, d in enumerate(data):
+
+        deltas = simple_deltas(d[feat_type])
+
+        td_idxs = slice(0, deltas.shape[0], step)
+        train_data.append(deltas[td_idxs, :])
         train_labels.append(label[i]-1) # why -1?
 
-    return train_data, train_labels
+    return train_data, np.array(train_labels)
 
 
 

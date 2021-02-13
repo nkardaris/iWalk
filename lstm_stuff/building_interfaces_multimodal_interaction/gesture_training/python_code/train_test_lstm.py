@@ -21,6 +21,14 @@ def iterate_state(params, step=1):
     with open('{}_params.pkl'.format(params.basename), 'wb') as fdump:
         pkl.dump(params, fdump)
 
+def list_flatten(data, cat_axis=0, flat_ord='C'):
+    """
+    Take an input list of numpy arrays, then concatenate and flatten
+    them based on the remaining arguments.
+    """
+    data_all = np.concatenate(tuple(data), axis=cat_axis)
+    return data_all.flatten(order=flat_ord)
+
 def train_test_lstm(config_file, init_state=None):
     """
     Manager function for running a full experiment. Takes
@@ -29,7 +37,7 @@ def train_test_lstm(config_file, init_state=None):
     """
 
     ##### STATE 0: no params #####
-    print('State 0: reading parameters.')
+    print('\n\nState 0: reading parameters.\n')
 
     # Read the configuration file and start processing the data
     params = cp.read_params(config_file)
@@ -48,7 +56,7 @@ def train_test_lstm(config_file, init_state=None):
 
 
     ##### STATE 1: params acquired, no db_params #####
-    print('State 1: reading database parameters.')
+    print('\n\nState 1: reading database parameters.\n')
 
     # Set up the dataset
     db_params = cdb.config_dataset_bm(params.dataset)
@@ -64,7 +72,7 @@ def train_test_lstm(config_file, init_state=None):
     
 
     ##### STATE 2: db_params acquired, no features computed #####
-    print('State 2: checking features.')
+    print('\n\nState 2: checking features.\n')
 
     if (params.state < 3):
         # If not already done, then drop the features in a .pkl file,
@@ -80,7 +88,7 @@ def train_test_lstm(config_file, init_state=None):
     s1 = 'training' if params.train else ''
     s2 = 'testing' if params.test else ''
     sl = ' and ' if (params.train and params.test) else ''
-    print('State 3: executing [{}]' \
+    print('\n\nState 3: executing [{}]\n' \
             .format(s1+sl+s2))
 
     # Set up paths and splits
@@ -88,26 +96,19 @@ def train_test_lstm(config_file, init_state=None):
     params.paths.testing_root = params.paths.testing
     splits = db_params.splits
     params.reuse.features = True
-
+    
     # Loop over all splits to do training & testing
     accuracy_all = 0
     feats = []
+    train_data = []
+    train_label = []
+    test_data = []
+    test_label = []
+    print(splits)
     for i, s in enumerate(splits):
-        print("\nAt split #{}: {}" \
-                .format(i, s.msg))
-        # Set up parameters and paths
-        tri = s.training
-        print(s)
-        print(s.tri)
-        tr_clips = db_params.clips[tri]
-        params.paths.training = os.path.join( \
-                params.paths.training_root, s.name)
-        params.paths.testing = os.path.join( \
-                params.paths.testing_root, s.name)
-        tools.check_paths(params.paths.training, 'create')
-        tools.check_paths(params.paths.testing, 'create')
-
-        # TODO I'm dropping this in-between state, it
+        print("\nAt split {} out of {}: {}" \
+                .format(i+1, len(splits), s.msg))
+                # TODO I'm dropping this in-between state, it
         # doesn't make much sense -> moved to state 4
         # Feature retrieval
         #if params.state < 3.5:
@@ -117,11 +118,25 @@ def train_test_lstm(config_file, init_state=None):
         #        feats.append(tools.load_features(c, params))
         #    iterate_state(params, step=0.5) 
 
+        params.paths.training = os.path.join( \
+                    params.paths.training_root, s.name)
+        params.paths.testing = os.path.join( \
+                params.paths.testing_root, s.name)
+        tools.check_paths(params.paths.training, 'create')
+        tools.check_paths(params.paths.testing, 'create')
+
         # LSTM training
         if params.train:
+            # Set up parameters and paths
+            tri = s.training
+            tr_clips = [db_params.clips[tr_cl_id] \
+                for tr_cl_id in tri]
+        
+            print("Loading features for {} clips." \
+                    .format(len(tr_clips)))
             for j, c in enumerate(tr_clips):
-                print("Loading features for clip #{} out of {}." \
-                        .format(j, len(tr_clips)))
+                #print("Loading features for clip #{} out of {}." \
+                        #.format(j+1, len(tr_clips)))
                 feats.append(tools.load_features(c, params))
             
             step = 2
@@ -129,68 +144,81 @@ def train_test_lstm(config_file, init_state=None):
 
             # Note: feats is a list of numpy arrays and so is
             #   train_data.
-            train_data[orig_idx], train_label[orig_idx] = \
-                    pl.prepare_lstm(feats, db_params.annotation[tri],\
-                    step, orig_idx)
+            labels = [db_params.annotation[tr_cl_id] \
+                    for tr_cl_id in tri]
+            train_data, train_label = \
+                    pl.prepare_lstm(feats, labels, step, orig_idx)
 
-            # TODO: check the following lines
-            # We only select the part we need and flatten it
-            train_data = train_data[0].flatten()
-            train_label = train_label[0].flatten()
+            # TODO: check the following lines (C/R-major flattening?)
+            # Flatten everything
+            train_data = list_flatten(train_data)
             feats.clear()
 
         # LSTM testing
         if params.test:
             tsi = s.testing
-            ts_clips = db_params.clips(tsi)
+            if (len(tsi) > 0):
+                ts_clips = [db_params.clips[test_cl_id] \
+                        for test_cl_id in tsi]
 
-            for j, c in enumerate(ts_clips):
-                print("Testing clip #{} out of {}." \
-                        .format(j, len(ts_clips)))
-                feats.append(np.array( \
-                        tools.load_features(c, params)))
+                for j, c in enumerate(ts_clips):
+                    print("Testing clip #{} out of {}." \
+                            .format(j+1, len(ts_clips)))
+                    feats.append(np.array( \
+                            tools.load_features(c, params)))
 
-            step = 2
-            orig_idx = 0
-            test_data[orig_idx], test_label[orig_idx] = \
-                    pl.prepare_lstm(feats, db_params \
-                    .annotation[tsi], step, orig_idx)
+                step = 2
+                orig_idx = 0
+                labels = [db_params.annotation[ts_cl_id] \
+                        for ts_cl_id in tsi]
+                test_data, test_label = \
+                        pl.prepare_lstm(feats, labels, step, orig_idx)
 
-            # TODO: these also need checking
-            test_data = test_data[0].flatten()
-            test_label = test_label[0].flatten()
-            feats.clear()
+                # TODO: these also need checking
+                test_data = list_flatten(test_data)
+                feats.clear()
 
-            if params.state < 4:
-                with open(os.path.join(params.paths.training, \
-                        'dataLSTM.pkl'), 'wb') as fdump:
-                    pkl.dump([train_data, train_label, test_data, \
-                            test_label], fdump)
-                train_data.clear()
-                test_data.clear()
-                train_label.clear()
-                test_label.clear()
 
-            # TODO how to call action_lstm/main.py?
+    ##### STATE 4: store train/test data #####
+    print('\n\nState 4: storing training & testing data.\n')
+    if params.state < 4:
+        with open(os.path.join(params.paths.training, \
+                'dataLSTM.pkl'), 'wb') as fdump:
+            pkl.dump((train_data, train_label, test_data, \
+                    test_label), fdump)
+        #train_data.clear()
+        #test_data.clear()
+        #train_label.clear()
+        #test_label.clear()
+        iterate_state(params)
+    else:
+        with open(os.path.join(params.paths.training, \
+                'dataLSTM.pkl'), 'wb') as fload:
+            train_data, train_label, test_data, test_label = \
+                    pkl.load(fload)
 
-            # Compute statistics over results
-            if params.stats:
-                results = pkl.load(os.path.join( \
-                        params.paths.training,
-                        'lstm_res_att_late.pkl'))
-                test_label = results["target"].transpose() \
-                        .astype(np.float)
-                classes = results["classes"].transpose()+1
-                probs = np.squeeze(results["probs"])
-                accuracy = tools.compute_accuracy( \
-                        classes, test_label+1)
-                acccuracy_all = accuracy_all + accuracy
-                conf_mat = conf_mat_multi(classes, test_label+1, \
-                        db_params.num.classes)
-                with open(os.path.join(params.paths.testing, \
-                        'results_long.pkl', 'wb')) as fdump:
-                    pkl.dump([accuracy, conf_mat, classes, probs], \
-                            fdump)
+    # TODO how to call action_lstm/main.py?
+
+    # Compute statistics over results
+    if params.stats:
+        results = {}
+        with open(os.path.join(params.paths.training, \
+                'lstm_res_att_late.pkl'), 'rb') as fload:
+            results = pkl.load(fload)
+
+        test_label = results["target"].transpose() \
+                .astype(np.float)
+        classes = results["classes"].transpose()+1
+        probs = np.squeeze(results["probs"])
+        accuracy = tools.compute_accuracy( \
+                classes, test_label+1)
+        acccuracy_all = accuracy_all + accuracy
+        conf_mat = conf_mat_multi(classes, test_label+1, \
+                db_params.num.classes)
+        with open(os.path.join(params.paths.testing, \
+                'results_long.pkl', 'wb')) as fdump:
+            pkl.dump([accuracy, conf_mat, classes, probs], \
+                    fdump)
 
     print("\nTotal accuracy: {}".format(accuracy_all/len(splits)))
 
