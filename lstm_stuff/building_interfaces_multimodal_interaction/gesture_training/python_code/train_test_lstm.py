@@ -59,8 +59,8 @@ def train_test_lstm(config_file, init_state=None):
     print('\n\nState 1: reading database parameters.\n')
 
     # Set up the dataset
-    db_params = cdb.config_dataset_bm(params.dataset)
     if (params.state < 2):
+        db_params = cdb.config_dataset_bm(params.dataset)
         with open('{}_db_params.pkl'.format(params.basename), 'wb') \
                 as fdump:
             pkl.dump(db_params, fdump)
@@ -78,9 +78,11 @@ def train_test_lstm(config_file, init_state=None):
         # If not already done, then drop the features in a .pkl file,
         # after computing them based on the poses.
         pf.extract_poses_wrapper(params, db_params)
-        with open('{}_db_params.pkl'.format(params.basename), 'wb') \
-                as fdump:
-            pkl.dump(db_params, fdump)
+        
+        # Save db_params again (not necessary)
+        #with open('{}_db_params.pkl'.format(params.basename), 'wb') \
+        #        as fdump:
+        #    pkl.dump(db_params, fdump)
         iterate_state(params)
 
 

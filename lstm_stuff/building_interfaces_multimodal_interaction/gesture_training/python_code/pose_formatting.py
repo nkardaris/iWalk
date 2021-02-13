@@ -153,11 +153,14 @@ def extract_poses_wrapper(params, db_params, debug_start=None):
 
     # If we aren't debugging, multithread!
     if (not debug_start):
+        
+        n_threads = mp.cpu_count()//2 + 2
+
         print('Beginning parallel pool of order {} for feature extraction' \
-                .format(mp.cpu_count()//2))
+                .format(n_threads))
 
         # setup parallel pool
-        pool = mp.Pool(mp.cpu_count()//2)
+        pool = mp.Pool(n_threads)
 
         # dispatch computations
         result_feats = pool.starmap(extract_poses, \
@@ -182,7 +185,7 @@ def extract_poses_wrapper(params, db_params, debug_start=None):
         for i, clip in enumerate(db_params.clips):
 
             # skip unnecessary
-            if (i<debug_start):
+            if (i < debug_start):
                 continue
             
             print("Computing pose features for clip #{}..."

@@ -115,11 +115,6 @@ def config_dataset_bm(params):
         rosbags[v].labels = []
         rosbags[v].settings = []
 
-        #segment_counter = 0
-
-        # Make room for new clips object list
-        #clips.append([])
-
         # Loop over all annotations
         i = 0
         for a in annotation:
@@ -178,12 +173,15 @@ def config_dataset_bm(params):
             rosbags[v].end_times.append(a[1])
             rosbags[v].labels.append(a[2])
             i += 1
-            #segment_counter += 1
-                    # wipe any zero-length clip lists
+        
+        # wipe any zero-length clip lists
         #for i, cl in enumerate(clips):
         #    if len(cl) == 0:
         #        del(clips[i])
 
+    print('Done processing clips.')
+    print('Total available clips: {}'.format(len(clips)))
+    
     # Set up training/testing parameters
     if (hasattr(params, 'training') and \
             hasattr(params, 'testing')):
@@ -196,6 +194,16 @@ def config_dataset_bm(params):
     else:
         test_subj_ids = subject_ids
         train_subj_ids = subject_ids
+    
+    
+    #print('DEBUG train/test subjects')
+    #print(train_subj_names)
+    #print(test_subj_names)
+    #print(subject_ids)
+    #print(train_subj_ids)
+    #print(test_subj_ids)
+    #print('---------------')
+
 
     #print(type(clips))
     #print(type(clips[0]))
@@ -204,10 +212,10 @@ def config_dataset_bm(params):
     #print([(c.rosbag != '') for c in clips])
 
     # Prepare the hold-out sets
-    splits = [ munch.Munch.fromDict({ \
-            'training': -1, 'testing': -1, 'name': ''}) \
-            ] * len(test_subj_ids)
+    splits = []
     for i, tid in enumerate(test_subj_ids):
+        splits.append(munch.Munch.fromDict({'training': -1, \
+                'testing': -1, 'name': ''}))
         splits[i].testing = idx_sl(clips, 'subject_id', tid)
 
         non_test_clips = idx_sl(clips, 'subject_id', tid, negate=True)
@@ -219,9 +227,18 @@ def config_dataset_bm(params):
                 subject_names[tid])
         splits[i].msg = 'Leave-one-out test subject: {}'.format( \
                 subject_names[tid])
+	
+        print('--- SPLIT INFO ---')
+        print('Test subject index: {}'.format(tid))
+        print('Training clips:')
+        print(splits[i].training)
+        print('Testing clips:')
+        print(splits[i].testing)
+        
+
 
     # Set up the database parameters to return
-    db_params = munch.Munch;
+    db_params = munch.Munch.fromDict({});
     db_params.clips = clips
     db_params.annotation = [c.class_label for c in clips]
     db_params.classes = list(range(n_classes))
