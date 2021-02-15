@@ -205,7 +205,7 @@ def train_test_lstm(config_file, init_state=None):
     if params.stats:
         results = {}
         with open(os.path.join(params.paths.training, \
-                'lstm_res_att_late.pkl'), 'rb') as fload:
+                'lstm_res_max.pkl'), 'rb') as fload:
             results = pkl.load(fload)
 
         test_label = results["target"].transpose() \
