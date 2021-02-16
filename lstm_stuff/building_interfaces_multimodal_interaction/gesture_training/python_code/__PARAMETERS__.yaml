@@ -6,7 +6,6 @@ paths:
     root: /home/iasmanis/iWalk
     code: /home/iasmanis/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code
     
-    # these are optional
     training: /home/iasmanis/Documents/nuketown/training
     testing: /home/iasmanis/Documents/nuketown/testing
     features: /home/iasmanis/Documents/nuketown/features

@@ -146,6 +146,10 @@ class pose_data(data.Dataset):
         self.random_crop = TemporalRandomCrop(self.max_length)
         self.zero_pad = ZeroPadding(self.max_length)
 
+        print(data_all)
+        print(len(data_all))
+        print(data_all[0].shape)
+
         for i in range(len(data_all)):
             self.data.append(np.double(data_all[i][0]))
             #self.data.append(data_all[i])

@@ -19,7 +19,7 @@ import tools
 def iterate_state(params, step=1):
     params.state += step
     with open('{}_params.pkl'.format(params.basename), 'wb') as fdump:
-        pkl.dump(params, fdump)
+        pkl.dump(params, fdump, protocol=2)
 
 def list_flatten(data, cat_axis=0, flat_ord='C'):
     """
@@ -51,6 +51,8 @@ def train_test_lstm(config_file, init_state=None):
     if (params.state >= 1):
         with open('{}_params.pkl'.format(params.basename), 'rb') as fload:
             params = pkl.load(fload)
+        if (init_state):
+            params.state = init_state
     else:
         iterate_state(params)
 
@@ -63,7 +65,7 @@ def train_test_lstm(config_file, init_state=None):
         db_params = cdb.config_dataset_bm(params.dataset)
         with open('{}_db_params.pkl'.format(params.basename), 'wb') \
                 as fdump:
-            pkl.dump(db_params, fdump)
+            pkl.dump(db_params, fdump, protocol=2)
         iterate_state(params)
     else:
         with open('{}_db_params.pkl'.format(params.basename), 'rb') \
@@ -121,7 +123,7 @@ def train_test_lstm(config_file, init_state=None):
         #    iterate_state(params, step=0.5) 
 
         params.paths.training = os.path.join( \
-                    params.paths.training_root, s.name)
+                params.paths.training_root, s.name)
         params.paths.testing = os.path.join( \
                 params.paths.testing_root, s.name)
         tools.check_paths(params.paths.training, 'create')
@@ -153,7 +155,8 @@ def train_test_lstm(config_file, init_state=None):
 
             # TODO: check the following lines (C/R-major flattening?)
             # Flatten everything
-            train_data = list_flatten(train_data)
+            #train_data = list_flatten(train_data)
+            #train_data = [t.flatten() for t in train_data]
             feats.clear()
 
         # LSTM testing
@@ -177,25 +180,29 @@ def train_test_lstm(config_file, init_state=None):
                         pl.prepare_lstm(feats, labels, step, orig_idx)
 
                 # TODO: these also need checking
-                test_data = list_flatten(test_data)
+                #test_data = list_flatten(test_data)
+                #test_data = [t.flatten() for t in test_data]
                 feats.clear()
 
 
     ##### STATE 4: store train/test data #####
     print('\n\nState 4: storing training & testing data.\n')
     if params.state < 4:
-        with open(os.path.join(params.paths.training, \
+        with open(os.path.join(params.paths.training_root, \
                 'dataLSTM.pkl'), 'wb') as fdump:
+            print('Storing data at: {}' \
+                    .format(os.path.join(params.paths.training_root, \
+                    'dataLSTM.pkl')))
             pkl.dump((train_data, train_label, test_data, \
-                    test_label), fdump)
+                    test_label), fdump, protocol=2)
         #train_data.clear()
         #test_data.clear()
         #train_label.clear()
         #test_label.clear()
         iterate_state(params)
     else:
-        with open(os.path.join(params.paths.training, \
-                'dataLSTM.pkl'), 'wb') as fload:
+        with open(os.path.join(params.paths.training_root, \
+                'dataLSTM.pkl'), 'rb') as fload:
             train_data, train_label, test_data, test_label = \
                     pkl.load(fload)
 
@@ -204,7 +211,7 @@ def train_test_lstm(config_file, init_state=None):
     # Compute statistics over results
     if params.stats:
         results = {}
-        with open(os.path.join(params.paths.training, \
+        with open(os.path.join(params.paths.training_root, \
                 'lstm_res_max.pkl'), 'rb') as fload:
             results = pkl.load(fload)
 
@@ -217,10 +224,10 @@ def train_test_lstm(config_file, init_state=None):
         acccuracy_all = accuracy_all + accuracy
         conf_mat = conf_mat_multi(classes, test_label+1, \
                 db_params.num.classes)
-        with open(os.path.join(params.paths.testing, \
+        with open(os.path.join(params.paths.testing_root, \
                 'results_long.pkl', 'wb')) as fdump:
             pkl.dump([accuracy, conf_mat, classes, probs], \
-                    fdump)
+                    fdump, protocol=2)
 
     print("\nTotal accuracy: {}".format(accuracy_all/len(splits)))
 

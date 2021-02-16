@@ -1,0 +1,25 @@
+# Model parameters
+
+data_file: /home/iasmanis/Documents/nuketown/training/test_norm9/dataLSTM.pkl
+max_length: 100
+n_hidden: 256
+n_batch: 256
+learning_rate: 0.1
+momentum: 0.9
+grad_clip:  100
+epoch_size: 100
+lr_decay: 0.10
+lr_dec_freq: 300
+start_epoch: 1
+num_epochs: 500
+weight_decay: 0.00001   #1e-5
+feat_dim: 78
+n_class: 5
+print_freq: 3
+workers: 1
+loss_type: 'CrossEntropyLoss'
+opt: 'SGD'
+benchmark: True
+outdir: /home/iasmanis/Documents/nuketown/model_outputs
+
+

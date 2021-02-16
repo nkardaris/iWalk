@@ -3,6 +3,7 @@
 # Imports
 
 import os
+import yaml
 import time
 import argparse
 
@@ -26,21 +27,38 @@ from dataset import pose_data
 
 def unpack_params(fname, attrs=None):
     """
-    Reads a pickle file of parameters for the system. If an attribute
+    Reads a pickle or YAML file of parameters for the system. If an attribute
     is given, only the selected subset of parameters is returned.
     """
-    with open(fname, 'rb') as fload:
-        params_raw = pkl.load(fload)
-        if (isinstance(attrs, str)):
-            params = params_raw[attrs]
-        elif (isinstance(attr, list)):
-            params = params_raw
-            for a in attrs:
-                params = params[a]
-        else:
-            params = params_raw
+    # Read data depending on format
+    params_raw = ''
+    _, ext = os.path.splitext(fname)
+    if ext.lower() in ['.yaml', '.yml']:
+        with open(fname, 'r') as fload:
+            params_raw = yaml.load(fload, Loader=yaml.SafeLoader)
+    elif ext.lower() in ['.pkl', '.pickle']:
+        with open(fname, 'rb') as fload:
+            params_raw = pkl.load(fload)
+    else:
+        print('Unknown file extension: {}, expected a YAML or pickle file.' \
+                .format(ext))
+        raise IOError
 
-        return munch.Munch.fromDict(params)
+    # Select subset if required
+    if (isinstance(attrs, str)):
+        params = params_raw[attrs]
+    elif (isinstance(attrs, list)):
+        params = params_raw
+        for a in attrs:
+            params = params[a]
+    else:
+        params = params_raw
+
+    # Return with GPU flag
+    ret = munch.Munch.fromDict(params)
+    ret.use_gpu = torch.cuda.is_available()
+    return ret
+
 
 def unpack_data(fname, trdx=0, tsdx=1, trlx=2, tslx=3):
     """
@@ -51,8 +69,8 @@ def unpack_data(fname, trdx=0, tsdx=1, trlx=2, tslx=3):
     """
     with open(fname, 'rb') as fload:
         data_raw = pkl.load(fload)
-            return data_raw[trdx], data_raw[tsdx], data_raw[trlx], \
-                    data_raw[tslx]
+        return data_raw[trdx], data_raw[tsdx], data_raw[trlx], \
+                data_raw[tslx]
 
 
 def get_data_loaders(params):
@@ -94,7 +112,7 @@ def get_model(params):
             params.n_class, params.max_length, params.n_batch)
     if params.use_gpu:
         model = model.cuda()
-            model = nn.DataParallel(model, device_ids=None)
+        model = nn.DataParallel(model, device_ids=None)
 
     return model
 
@@ -111,7 +129,7 @@ def get_crit_opt(params):
 
     opt = getattr(torch.optim, params.opt)( \
             model.parameters(), params.learning_rate, \
-            momentum=params.momentum, weight_decau=params.weight_decay)
+            momentum=params.momentum, weight_decay=params.weight_decay)
 
     return crit, opt
 
@@ -132,63 +150,63 @@ def train_core(train_loader, model, criterion, optimizer, \
     # Switch model to train mode
     model.train()
 
-        # Loop through training input
+    # Loop through training input
     mark_time = time.time()
-        for i, (data_in, length, target) in enumerate(train_loader):
+    for i, (data_in, length, target) in enumerate(train_loader):
 
-            # loading time
-                data_time.update(time.time()-mark_time)
+        # loading time
+        data_time.update(time.time()-mark_time)
 
-                # Setup GPU acceleration
-                if params.use_gpu:
-                    data_in = data_in.cuda(async=True)
-                        length = length.cuda(async=True)
-                        target = target.cuda(async=True)
+        # Setup GPU acceleration
+        if params.use_gpu:
+            data_in = data_in.cuda(async=True)
+            length = length.cuda(async=True)
+            target = target.cuda(async=True)
 
-                # Sort input according to length, keep the permutation index
-                length, perm_idx = length.sort(0, descending=True)
-                data_in = data_in[perm_idx]
-                target = target[perm_idx]
+        # Sort input according to length, keep the permutation index
+        length, perm_idx = length.sort(0, descending=True)
+        data_in = data_in[perm_idx]
+        target = target[perm_idx]
 
-                # Get output
-                output = model(data_in, length)
-                loss = criterion(output, target)
-                if torch.isnan(loss):
-                    asd = 0
+        # Get output
+        output = model(data_in, length)
+        loss = criterion(output, target)
+        if torch.isnan(loss):
+            asd = 0
 
-                # DEBUG
-                #_, pred = output.topk(1, 1, True, True)
-                #print(target[0])
+        # DEBUG
+        #_, pred = output.topk(1, 1, True, True)
+        #print(target[0])
 
-                # Accuracy stat update
-                prec1, prec5 = accuracy(output.data, target, topk=(1, 5))
-                losses.update(loss.data[0], data_in.size(0))
-                top1.update(prec1[0], data_in.size(0))
-                top5.update(preec5[0], data_in.size(0))
+        # Accuracy stat update
+        prec1, prec5 = accuracy(output.data, target, topk=(1, 5))
+        losses.update(loss.data[0], data_in.size(0))
+        top1.update(prec1[0], data_in.size(0))
+        top5.update(preec5[0], data_in.size(0))
 
-                # Gradient computation and SGD stepping
-                optimizer.zero_grad()
-                loss.backward()
-                toch.nn.utils.clip_grad_value_(model.parameters(), \
-                        params.grad_clip)
-                optimizer.step()
+        # Gradient computation and SGD stepping
+        optimizer.zero_grad()
+        loss.backward()
+        toch.nn.utils.clip_grad_value_(model.parameters(), \
+                params.grad_clip)
+        optimizer.step()
 
-                # Time stats update
-                batch_time.update(time.time() - mark_time)
-                mark_time = time.time()
+        # Time stats update
+        batch_time.update(time.time() - mark_time)
+        mark_time = time.time()
 
-                if (hasattr(params, print_freq)):
-                    if i % params.print_freq == 0:
-                        print('\nTraining @ epoch: {}, batch #{}/{}' \
-                                .format(epoch, i, len(train_loader)))
-                        print('Statistics [current / average]')
-                                print('==============================')
-                                print('Loss values [{:.4f} / {:.4f}]' \
-                                        .format(losses.val, losses.avg))
-                                print('Prec-1 values [{:.3f} / {:.3f}]' \
-                                        .format(top1.val, top1.avg))
-                                print('Prec-5 values [{:.3f} / {:.3f}]\n' \
-                                        .format(top5.val, top5.avg))
+        if (hasattr(params, print_freq)):
+            if i % params.print_freq == 0:
+                print('\nTraining @ epoch: {}, batch #{}/{}' \
+                        .format(epoch, i, len(train_loader)))
+                print('Statistics [current / average]')
+                print('==============================')
+                print('Loss values [{:.4f} / {:.4f}]' \
+                        .format(losses.val, losses.avg))
+                print('Prec-1 values [{:.3f} / {:.3f}]' \
+                        .format(top1.val, top1.avg))
+                print('Prec-5 values [{:.3f} / {:.3f}]\n' \
+                        .format(top5.val, top5.avg))
 
 
 
@@ -222,27 +240,29 @@ def train_wrapper(params, model, criterion, optimizer, data_loaders):
         cudnn.benchmark = True
 
     # Loop over all (remaining) epochs to train the model
-    for epoch in tqdm(range(params.start_epoch, params.num_epochs)):
+    # TODO I changed the semantics of num_epochs
+    for epoch in tqdm(range(params.start_epoch, \
+            params.start_epoch+params.num_epochs)):
 
         # check for an update to the optimizer's LR
-            adjust_learning_rate(optimizer, epoch, params)
+        adjust_learning_rate(optimizer, epoch, params)
 
-            # train the model for one epoch
-            train_core(data_loaders[0], model, criterion, optimizer, \
-                    epoch, params)
+        # train the model for one epoch
+        train_core(data_loaders[0], model, criterion, optimizer, \
+                epoch, params)
 
-            # run a validation round
-            (prec1, probs, test_out, target) = \
-                    validate(data_loaders[1], model, criterion, params)
+        # run a validation round
+        (prec1, probs, test_out, target) = \
+                validate(data_loaders[1], model, criterion, params)
 
-            # check performance and save checkpoint if necessary
-            if (prec1 > best_prec1):
-                best_prec1 = prec1
-                    with open(os.path.join(params.outdir, 'lstm_res_max.pkl') \
-                            'wb') as fdump:
-                        payload = {'target': target, \
-                                'classes': test_out, 'probs': probs}
-                        pkl.dump(payload, fdump)
+        # check performance and save checkpoint if necessary
+        if (prec1 > best_prec1):
+            best_prec1 = prec1
+            with open(os.path.join(params.outdir, 'lstm_res_max.pkl'), \
+                    'wb') as fdump:
+                payload = {'target': target, \
+                        'classes': test_out, 'probs': probs}
+                pkl.dump(payload, fdump)
 
 
 def validate(val_loader, model, criterion, params):
@@ -265,55 +285,55 @@ def validate(val_loader, model, criterion, params):
     with torch.no_grad():	# disable gradients
 
         # Set up structures
-            probs = []
-            test_out = []
-            output_buff = []
-            prev_vid_id = ''
-            prev_tar = ''
-            test_results = {'results': {}}
+        probs = []
+        test_out = []
+        output_buff = []
+        prev_vid_id = ''
+        prev_tar = ''
+        test_results = {'results': {}}
 
-            # Loop through the data, one video at a time
-            for i,(data_in, length, target, video) in enumerate(val_loader):
+        # Loop through the data, one video at a time
+        for i,(data_in, length, target, video) in enumerate(val_loader):
 
-                # GPU acceleration
-                if params.use_gpu:
-                    data_in = data_in.cuda(async=True)
-                    length = length.cuda(async=True)
-                    target = target.cuda(async=True)
+            # GPU acceleration
+            if params.use_gpu:
+                data_in = data_in.cuda(async=True)
+                length = length.cuda(async=True)
+                target = target.cuda(async=True)
 
-                # Sort input based on length
-                length, perm_idx = length.sort(0, descending=True)
-                data_in = data_in[perm_idx]
-                target = target[perm_idx]
+            # Sort input based on length
+            length, perm_idx = length.sort(0, descending=True)
+            data_in = data_in[perm_idx]
+            target = target[perm_idx]
 
-                # Get output
-                output = model(data_in, length)
-                loss = criterion(output, target)
-                output = output.unsort(output, perm_idx)
-                target = target.unsort(target, perm_idx)
-                output = F.softmax(output)
+            # Get output
+            output = model(data_in, length)
+            loss = criterion(output, target)
+            output = output.unsort(output, perm_idx)
+            target = target.unsort(target, perm_idx)
+            output = F.softmax(output)
 
-                # Now the output needs to be post-processed, to get a
-                # structured per-video view of the model's results
+            # Now the output needs to be post-processed, to get a
+            # structured per-video view of the model's results
 
-                # Loop through output to update the test_results variable
-                # Basically just structures all scores per video in dicts
-                for j in range(output.size(0)):
-                    if (i != 0 or j != 0) and video[j] != prev_vid_id:
-                        # test_results is changed internally
-                        calculate_video_results(output_buf, prev_vid_id, \
-                                prev_tar, test_results, 1)
-                        output_buf = []
-                    output_buf.append(output[j].data.cpu())
-                    prev_tar = target[j]
-                    prev_vid_id = video[j]
+            # Loop through output to update the test_results variable
+            # Basically just structures all scores per video in dicts
+            for j in range(output.size(0)):
+                if (i != 0 or j != 0) and video[j] != prev_vid_id:
+                    # test_results is changed internally
+                    calculate_video_results(output_buf, prev_vid_id, \
+                            prev_tar, test_results, 1)
+                    output_buf = []
+                output_buf.append(output[j].data.cpu())
+                prev_tar = target[j]
+                prev_vid_id = video[j]
 
-                # Update losses
-                losses.update(loss.data[0], data_in.size(0))
+            # Update losses
+            losses.update(loss.data[0], data_in.size(0))
 
-                # Time measurement
-                batch_time.update(time.time() - mark_time)
-                mark_time = time.time()
+            # Time measurement
+            batch_time.update(time.time() - mark_time)
+            mark_time = time.time()
 
         # TODO: why is this call here?
         calculate_video_results(output_buf, prev_vid_id, prev_target, \
