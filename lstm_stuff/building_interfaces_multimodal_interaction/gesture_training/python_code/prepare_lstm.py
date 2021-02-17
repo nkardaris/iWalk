@@ -39,7 +39,7 @@ def simple_deltas(data, request_dd=False, \
     else:
         for i in range(3, lines-3):
             for j in range(cols):
-                ddelta[j, i] = np.dot(filt2, data[j, i-1:i+2])
+                ddelta[j, i] = np.dot(filt2, delta[j, i-1:i+2])
         feats = np.concatenate((data, delta, ddelta))
 
     if (rever):
@@ -70,7 +70,11 @@ def prepare_lstm(data, label, step, feat_type):
 
         td_idxs = slice(0, deltas.shape[0], step)
         train_data.append(deltas[td_idxs, :])
-        train_labels.append(label[i]-1) # why -1?
+        train_labels.append(label[i]) # why -1? -> DROPPED IT
+
+    print('DEBUG')
+    print(len(train_data))
+    print([train_data[i].shape for i in range(10)])
 
     return train_data, np.array(train_labels)
 

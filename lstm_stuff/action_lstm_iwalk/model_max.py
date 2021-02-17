@@ -68,7 +68,9 @@ class LSTMPredictor(nn.Module):
         #sequence = sequence.view(-1, self.max_length, self.hidden_dim * self.fc1a_size)
         #sequence = self.fc1a_rest(sequence)
         # LSTM
+        print('SEQUENCE shape: {}'.format(sequence.shape))
         sequence = pack_padded_sequence(sequence, length, batch_first=True)
+        print('PACKED shape: {}'.format(sequence.data.shape))
         lstm_out, (h_n, c_n) = self.lstm(sequence)
         lstm_out, input_sizes = pad_packed_sequence(lstm_out, batch_first=True, total_length=self.max_length)
         #lstm_out = sequence

@@ -13,8 +13,8 @@ lr_dec_freq: 300
 start_epoch: 1
 num_epochs: 500
 weight_decay: 0.00001   #1e-5
-feat_dim: 78
-n_class: 5
+feat_dim: 90 #78
+n_class: 19 #5
 print_freq: 3
 workers: 1
 loss_type: 'CrossEntropyLoss'

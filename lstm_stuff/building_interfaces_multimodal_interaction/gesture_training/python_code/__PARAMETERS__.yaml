@@ -38,4 +38,4 @@ state: 0
 # Operations to execute in state 3
 train: True
 test: True
-stats: True
+stats: False

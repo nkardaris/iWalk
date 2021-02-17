@@ -112,7 +112,7 @@ def train_test_lstm(config_file, init_state=None):
     for i, s in enumerate(splits):
         print("\nAt split {} out of {}: {}" \
                 .format(i+1, len(splits), s.msg))
-                # TODO I'm dropping this in-between state, it
+        # TODO I'm dropping this in-between state, it
         # doesn't make much sense -> moved to state 4
         # Feature retrieval
         #if params.state < 3.5:
@@ -122,12 +122,12 @@ def train_test_lstm(config_file, init_state=None):
         #        feats.append(tools.load_features(c, params))
         #    iterate_state(params, step=0.5) 
 
-        params.paths.training = os.path.join( \
+        params.paths.split_training = os.path.join( \
                 params.paths.training_root, s.name)
-        params.paths.testing = os.path.join( \
+        params.paths.split_testing = os.path.join( \
                 params.paths.testing_root, s.name)
-        tools.check_paths(params.paths.training, 'create')
-        tools.check_paths(params.paths.testing, 'create')
+        tools.check_paths(params.paths.split_training, 'create')
+        tools.check_paths(params.paths.split_testing, 'create')
 
         # LSTM training
         if params.train:
@@ -185,49 +185,52 @@ def train_test_lstm(config_file, init_state=None):
                 feats.clear()
 
 
-    ##### STATE 4: store train/test data #####
-    print('\n\nState 4: storing training & testing data.\n')
-    if params.state < 4:
-        with open(os.path.join(params.paths.training_root, \
-                'dataLSTM.pkl'), 'wb') as fdump:
-            print('Storing data at: {}' \
-                    .format(os.path.join(params.paths.training_root, \
-                    'dataLSTM.pkl')))
-            pkl.dump((train_data, train_label, test_data, \
-                    test_label), fdump, protocol=2)
-        #train_data.clear()
-        #test_data.clear()
-        #train_label.clear()
-        #test_label.clear()
-        iterate_state(params)
-    else:
-        with open(os.path.join(params.paths.training_root, \
-                'dataLSTM.pkl'), 'rb') as fload:
-            train_data, train_label, test_data, test_label = \
-                    pkl.load(fload)
+        ##### STATE 4: store train/test data #####
+        print('\n\nState 4: storing training & testing data.\n')
+        if params.state < 4:
+            with open(os.path.join(params.paths.split_training, \
+                    'dataLSTM.pkl'), 'wb') as fdump:
+                print('Storing data at: {}' \
+                        .format(os.path.join(params.paths.split_training, \
+                        'dataLSTM.pkl')))
+                pkl.dump((train_data, train_label, test_data, \
+                        test_label), fdump, protocol=2)
+            #train_data.clear()
+            #test_data.clear()
+            #train_label.clear()
+            #test_label.clear()
+            if (i == len(splits)-1):
+                iterate_state(params)
+        else:
+            with open(os.path.join(params.paths.split_training, \
+                    'dataLSTM.pkl'), 'rb') as fload:
+                train_data, train_label, test_data, test_label = \
+                        pkl.load(fload)
 
-    # TODO how to call action_lstm/main.py?
+        # TODO how to call action_lstm/main.py?
 
-    # Compute statistics over results
-    if params.stats:
-        results = {}
-        with open(os.path.join(params.paths.training_root, \
-                'lstm_res_max.pkl'), 'rb') as fload:
-            results = pkl.load(fload)
+        # Compute statistics over results
+        if params.stats:
+            results = {}
+            with open(os.path.join(params.paths.split_training, \
+                    'lstm_res_max.pkl'), 'rb') as fload:
+                results = pkl.load(fload)
 
-        test_label = results["target"].transpose() \
-                .astype(np.float)
-        classes = results["classes"].transpose()+1
-        probs = np.squeeze(results["probs"])
-        accuracy = tools.compute_accuracy( \
-                classes, test_label+1)
-        acccuracy_all = accuracy_all + accuracy
-        conf_mat = conf_mat_multi(classes, test_label+1, \
-                db_params.num.classes)
-        with open(os.path.join(params.paths.testing_root, \
-                'results_long.pkl', 'wb')) as fdump:
-            pkl.dump([accuracy, conf_mat, classes, probs], \
-                    fdump, protocol=2)
+            test_label = results["target"].transpose() \
+                    .astype(np.float)
+            classes = results["classes"].transpose()+1
+            probs = np.squeeze(results["probs"])
+            accuracy = tools.compute_accuracy( \
+                    classes, test_label+1)
+            acccuracy_all = accuracy_all + accuracy
+            conf_mat = conf_mat_multi(classes, test_label+1, \
+                    db_params.num.classes)
+            with open(os.path.join(params.paths.testing, \
+                    'results_long.pkl', 'wb')) as fdump:
+                pkl.dump([accuracy, conf_mat, classes, probs], \
+                        fdump, protocol=2)
+
+    # --- end for s in splits ---
 
     print("\nTotal accuracy: {}".format(accuracy_all/len(splits)))
 

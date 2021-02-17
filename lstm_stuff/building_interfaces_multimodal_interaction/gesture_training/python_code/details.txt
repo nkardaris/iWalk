@@ -1,0 +1,24 @@
+--- Loop breakdown for train/test ---
+
+for s in splits:
+    for t in train_clips:
+        features
+    train_data = prepLSTM
+    test_data = prepLSTM
+    save to train path
+    stats
+
+--- Data output description ---
+
+One output per test split.
+
+The file contains a list of numpy arrays.
+Each array is 2D, with a varying number of
+rows but a constant 90 columns (would be 45
+if simple deltas were not appended or 135
+in case the d-deltas were appended).
+
+Labels are 1-D lists of integers.
+
+There is one feature matrix and one label
+for each clip in the split.

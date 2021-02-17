@@ -146,17 +146,27 @@ class pose_data(data.Dataset):
         self.random_crop = TemporalRandomCrop(self.max_length)
         self.zero_pad = ZeroPadding(self.max_length)
 
-        print(data_all)
+        print('--- DEBUGGING ---')
+        #print(data_all)
         print(len(data_all))
-        print(data_all[0].shape)
+        print([data_all[i].shape for i in range(10)])
+        print(len(label_all))
+        print([label_all[i] for i in range(10)])
 
+        print('SOSOOSOSOOSS')
+        print(sorted(list(set(label_all))))
+
+        self.data = data_all
         for i in range(len(data_all)):
-            self.data.append(np.double(data_all[i][0]))
+            #self.data.append(np.double(data_all[i][0]))    # TODO changed this
             #self.data.append(data_all[i])
-            self.length.append(data_all[i][0].shape[0])
+            #self.length.append(data_all[i][0].shape[0])    # TODO also this
+            self.length.append(self.data[i].shape[0])
             #self.length.append(sum(mask[i]>0))
-            self.indexes.append(asarray(range(0,data_all[i][0].shape[0])))
-            self.target.append(label_all[i][0])
+            #self.indexes.append(asarray(range(0,data_all[i][0].shape[0]))) # TODO also this
+            self.indexes.append(asarray(range(0, self.length[-1])))
+            #self.target.append(label_all[i][0]) # TODO - labels are 1D, right?
+            self.target.append(label_all[i])
 
         self.total_number = len(label_all)
         self.class_num = np.empty(np.max(label_all)+1)

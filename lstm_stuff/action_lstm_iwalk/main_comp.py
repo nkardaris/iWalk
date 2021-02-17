@@ -60,7 +60,7 @@ def unpack_params(fname, attrs=None):
     return ret
 
 
-def unpack_data(fname, trdx=0, tsdx=1, trlx=2, tslx=3):
+def unpack_data(fname, trdx=0, trlx=1, tsdx=2, tslx=3):
     """
     Reads a pickle file containing train/test data. It is expected
     that the data is stored in a list-like format, with training
@@ -89,7 +89,6 @@ def get_data_loaders(params):
     # Format data
     train_dataset = pose_data(train_data, train_label, \
             params.max_length, train_mask, 0)
-    # TODO the last argument is not zero here, why?
     test_dataset = pose_data(test_data, test_label, \
             params.max_length, test_mask, params.max_length)
 
@@ -100,6 +99,16 @@ def get_data_loaders(params):
     val_loader = torch.utils.data.DataLoader( \
             test_dataset, batch_size=params.n_batch, shuffle=False, \
             num_workers = params.workers, pin_memory=True)
+
+
+    print('DATA SZS')
+    print(len(train_data))
+    print(train_data[0].shape)
+    print(len(train_dataset))
+    print([train_dataset[i][0].shape for i in range(len(train_dataset)) if i<5])
+    print(len(train_loader))
+    print([tl.shape for i, (tl,_,_) in enumerate(train_loader) if i<2])
+
 
     return [train_loader, val_loader]
 
@@ -117,13 +126,13 @@ def get_model(params):
     return model
 
 
-def get_crit_opt(params):
+def get_crit_opt(train_dataset, model, params):
     """
     Set up the loss functions and optimizers used for the model's
     operation based on the parameter values
     """
     crit = getattr(nn, params.loss_type)( \
-            weight=torch.tensor(train_dataset.weights).float())
+    weight=torch.tensor(train_dataset.weights).float())
     if params.use_gpu:
         crit = crit.cuda()
 
@@ -150,7 +159,7 @@ def train_core(train_loader, model, criterion, optimizer, \
     # Switch model to train mode
     model.train()
 
-    # Loop through training input
+    # Loop through training input - data_in.shape = (256, 100)
     mark_time = time.time()
     for i, (data_in, length, target) in enumerate(train_loader):
 
@@ -180,14 +189,14 @@ def train_core(train_loader, model, criterion, optimizer, \
 
         # Accuracy stat update
         prec1, prec5 = accuracy(output.data, target, topk=(1, 5))
-        losses.update(loss.data[0], data_in.size(0))
+        losses.update(loss.data, data_in.size(0))
         top1.update(prec1[0], data_in.size(0))
-        top5.update(preec5[0], data_in.size(0))
+        top5.update(prec5[0], data_in.size(0))
 
         # Gradient computation and SGD stepping
         optimizer.zero_grad()
         loss.backward()
-        toch.nn.utils.clip_grad_value_(model.parameters(), \
+        torch.nn.utils.clip_grad_value_(model.parameters(), \
                 params.grad_clip)
         optimizer.step()
 
@@ -195,7 +204,7 @@ def train_core(train_loader, model, criterion, optimizer, \
         batch_time.update(time.time() - mark_time)
         mark_time = time.time()
 
-        if (hasattr(params, print_freq)):
+        if (hasattr(params, 'print_freq')):
             if i % params.print_freq == 0:
                 print('\nTraining @ epoch: {}, batch #{}/{}' \
                         .format(epoch, i, len(train_loader)))
@@ -218,7 +227,7 @@ def adjust_learning_rate(optimizer, epoch, params):
     """
 
     # Check if the epoch calls for LR decay
-    if (epoch+1)%freq == 0:
+    if (epoch+1)%params.lr_dec_freq == 0:
 
         # Compute new LR
         lr = params.learning_rate * \
@@ -239,6 +248,7 @@ def train_wrapper(params, model, criterion, optimizer, data_loaders):
             and params.benchmark):
         cudnn.benchmark = True
 
+    best_prec1 = -100
     # Loop over all (remaining) epochs to train the model
     # TODO I changed the semantics of num_epochs
     for epoch in tqdm(range(params.start_epoch, \
@@ -287,7 +297,7 @@ def validate(val_loader, model, criterion, params):
         # Set up structures
         probs = []
         test_out = []
-        output_buff = []
+        output_buf = []
         prev_vid_id = ''
         prev_tar = ''
         test_results = {'results': {}}
@@ -309,8 +319,8 @@ def validate(val_loader, model, criterion, params):
             # Get output
             output = model(data_in, length)
             loss = criterion(output, target)
-            output = output.unsort(output, perm_idx)
-            target = target.unsort(target, perm_idx)
+            output = unsort(output, perm_idx)
+            target = unsort(target, perm_idx)
             output = F.softmax(output)
 
             # Now the output needs to be post-processed, to get a
@@ -329,14 +339,14 @@ def validate(val_loader, model, criterion, params):
                 prev_vid_id = video[j]
 
             # Update losses
-            losses.update(loss.data[0], data_in.size(0))
+            losses.update(loss.data, data_in.size(0))
 
             # Time measurement
             batch_time.update(time.time() - mark_time)
             mark_time = time.time()
 
         # TODO: why is this call here?
-        calculate_video_results(output_buf, prev_vid_id, prev_target, \
+        calculate_video_results(output_buf, prev_vid_id, prev_tar, \
                 test_results, 1)
 
         # Collect all per-video outputs in tensors
@@ -384,7 +394,7 @@ def execute_session(params):
     # Set up
     data_loaders = get_data_loaders(params)
     model = get_model(params)
-    crit, opt = get_crit_opt(params)
+    crit, opt = get_crit_opt(data_loaders[0].dataset, model, params)
 
     # Execute
     train_wrapper(params, model, crit, opt, data_loaders)
