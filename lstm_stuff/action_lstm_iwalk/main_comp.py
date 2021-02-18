@@ -384,7 +384,7 @@ def validate(val_loader, model, criterion, params):
                 .format(top5.val, top5.avg))
 
 
-        return (top1.avg, probs, test_out, target.numpy())
+        return (top1.avg, probs, test_out, new_target.numpy())
 
 def execute_session(params):
     """

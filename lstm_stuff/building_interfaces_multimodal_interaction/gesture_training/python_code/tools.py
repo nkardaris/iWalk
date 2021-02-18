@@ -115,8 +115,12 @@ def compute_accuracy(preds, annots):
     Compute accuracy score achieve by preds against annots.
     """
     
-    assert len(preds) == len(annots), \
-            'Sizes of predictions and annotations should match.'
+    preds = np.array(preds).squeeze().astype(np.int)
+    annots = np.array(annots).squeeze().astype(np.int)
+
+    assert preds.shape == annots.shape, \
+            'Sizes of predictions ({}) and annotations ({}) should match.' \
+            .format(preds.shape, annots.shape)
 
     return sum(preds == annots) / len(annots)
 
