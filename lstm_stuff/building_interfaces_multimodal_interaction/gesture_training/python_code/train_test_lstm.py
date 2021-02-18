@@ -4,6 +4,8 @@
 
 import os
 import argparse
+import subprocess
+import yaml
 
 import pickle as pkl
 import numpy as np
@@ -207,25 +209,47 @@ def train_test_lstm(config_file, init_state=None):
                 train_data, train_label, test_data, test_label = \
                         pkl.load(fload)
 
+        # Preprare the environment for the LSTM
+        params.model.test_name = s.name
+        tools.check_paths(os.path.join(params.model.outdir, s.name), 'create')
+
+
+        # DEBUG ZONE
+        params.model.num_epochs = 5
+
         # TODO how to call action_lstm/main.py?
+        temp_fname = 'params_temp.yaml'
+        with open(temp_fname, 'w') as ftemp:
+            yaml.dump(params, ftemp)
+        cmd = 'python2 ~/iWalk/lstm_stuff/action_lstm_iwalk/main_comp.py  {} -r model' \
+                .format(temp_fname)
+        subprocess.call(cmd, shell=True)
+        os.remove(temp_fname)
 
         # Compute statistics over results
         if params.stats:
+            print('Computing statistics')
             results = {}
-            with open(os.path.join(params.paths.split_training, \
+            with open(os.path.join(params.model.outdir, s.name, \
                     'lstm_res_max.pkl'), 'rb') as fload:
-                results = pkl.load(fload)
+                # WARNING: encoding latin1 is required for some elements
+                # pickled in Python2, includinγ numpy arrays!
+                results = pkl.load(fload, encoding='latin1')
 
             test_label = results["target"].transpose() \
                     .astype(np.float)
-            classes = results["classes"].transpose()+1
+            #classes = results["classes"].transpose()+1
+            classes = np.array(results["classes"])+1
             probs = np.squeeze(results["probs"])
             accuracy = tools.compute_accuracy( \
                     classes, test_label+1)
             acccuracy_all = accuracy_all + accuracy
             conf_mat = conf_mat_multi(classes, test_label+1, \
                     db_params.num.classes)
-            with open(os.path.join(params.paths.testing, \
+            print('Storing test results at: {}' \
+                    .format(os.path.join(params.paths.split_testing, \
+                    'results_long.pkl')))
+            with open(os.path.join(params.paths.split_testing, \
                     'results_long.pkl', 'wb')) as fdump:
                 pkl.dump([accuracy, conf_mat, classes, probs], \
                         fdump, protocol=2)

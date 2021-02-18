@@ -110,3 +110,38 @@ def check_paths(path, mode, mute=True):
                 .format(mode))
         raise ValueError
 
+def compute_accuracy(preds, annots):
+    """
+    Compute accuracy score achieve by preds against annots.
+    """
+    
+    assert len(preds) == len(annots), \
+            'Sizes of predictions and annotations should match.'
+
+    return sum(preds == annots) / len(annots)
+
+
+def conf_mat_multi(classes, annots, num_classes):
+    print('WARN: not yet implemented')
+    return np.eye(num_classes)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

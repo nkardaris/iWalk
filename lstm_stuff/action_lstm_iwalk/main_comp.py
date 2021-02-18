@@ -20,6 +20,7 @@ import torch.optim
 import torch.nn.functional as F
 
 from model_max import LSTMPredictor
+# TODO these don't seem to work very well
 from utils import AverageMeter, accuracy, unsort, calculate_video_results
 from dataset import pose_data
 
@@ -101,13 +102,13 @@ def get_data_loaders(params):
             num_workers = params.workers, pin_memory=True)
 
 
-    print('DATA SZS')
-    print(len(train_data))
-    print(train_data[0].shape)
-    print(len(train_dataset))
-    print([train_dataset[i][0].shape for i in range(len(train_dataset)) if i<5])
-    print(len(train_loader))
-    print([tl.shape for i, (tl,_,_) in enumerate(train_loader) if i<2])
+    #print('DATA SZS')
+    #print(len(train_data))
+    #print(train_data[0].shape)
+    #print(len(train_dataset))
+    #print([train_dataset[i][0].shape for i in range(len(train_dataset)) if i<5])
+    #print(len(train_loader))
+    #print([tl.shape for i, (tl,_,_) in enumerate(train_loader) if i<2])
 
 
     return [train_loader, val_loader]
@@ -268,10 +269,10 @@ def train_wrapper(params, model, criterion, optimizer, data_loaders):
         # check performance and save checkpoint if necessary
         if (prec1 > best_prec1):
             best_prec1 = prec1
-            with open(os.path.join(params.outdir, 'lstm_res_max.pkl'), \
-                    'wb') as fdump:
-                payload = {'target': target, \
-                        'classes': test_out, 'probs': probs}
+            with open(os.path.join(params.outdir, params.test_name, \
+                    'lstm_res_max.pkl'), 'wb') as fdump:
+                payload = {u'target': target, \
+                        u'classes': test_out, u'probs': probs}
                 pkl.dump(payload, fdump)
 
 
@@ -383,7 +384,7 @@ def validate(val_loader, model, criterion, params):
                 .format(top5.val, top5.avg))
 
 
-        return (top1.avg, probs, test_out, target)
+        return (top1.avg, probs, test_out, target.numpy())
 
 def execute_session(params):
     """
