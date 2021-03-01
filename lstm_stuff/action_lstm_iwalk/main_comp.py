@@ -234,7 +234,7 @@ def adjust_learning_rate(optimizer, epoch, params):
         lr = params.learning_rate * \
                 (params.lr_decay**((epoch+1)/params.lr_dec_freq))
 
-                # Update the optimizer to hold the new information
+        # Update the optimizer to hold the new information
         for param_group in optimizer.param_groups:
             param_group['lr'] = lr
 
@@ -274,6 +274,14 @@ def train_wrapper(params, model, criterion, optimizer, data_loaders):
                 payload = {u'target': target, \
                         u'classes': test_out, u'probs': probs}
                 pkl.dump(payload, fdump)
+            torch.save({ \
+                'epoch': epoch+1, \
+                'arch': params.archname, \
+                'state_dict': model.state_dict(), \
+                'best_prec1': best_prec1, \
+                'optimizer': optimizer.state_dict(), \
+            }, os.path.join(params.outdir, \
+                params.test_name, 'checkpoint_avg_best.pth'))
 
 
 def validate(val_loader, model, criterion, params):

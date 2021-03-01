@@ -243,9 +243,9 @@ def train_test_lstm(config_file, init_state=None):
             probs = np.squeeze(results["probs"])
             accuracy = tools.compute_accuracy( \
                     classes, test_label+1)
-            acccuracy_all = accuracy_all + accuracy
-            conf_mat = tools.conf_mat_multi(classes, test_label+1, \
-                    len(db_params.classes))
+            accuracy_all += accuracy
+            conf_mat = tools.conf_matrix(test_label+1, \
+                    classes, len(db_params.classes))
             print('Storing test results at: {}' \
                     .format(os.path.join(params.paths.split_testing, \
                     'results_long.pkl')))
