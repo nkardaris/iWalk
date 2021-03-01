@@ -21,11 +21,13 @@ dataset:
   vocabulary: ['HandOpenSitted', 'StandUp', 'WeightMoves', 'WantStandUp', 'WantSitDown', 'HandOpenTurnSitted', 'StopNoSeen', 'HandCrossTurn', 'Stop', 'Sitted', 'HandCross', 'StandUpPrep', 'ComeCloser', 'StepsLow', 'StepsHigh', 'End', 'TurnStanding', 'SitDown', 'Standing-still']
   vocabulary_full: ['HandOpenSitted', 'StandUp', 'WeightMoves', 'WantStandUp', 'WantSitDown', 'HandOpenTurnSitted', 'StopNoSeen', 'HandCrossTurn', 'Stop', 'Sitted', 'HandCross', 'StandUpPrep', 'ComeCloser', 'StepsLow', 'StepsHigh', 'End', 'TurnStanding', 'SitDown', 'Standing-still']
   background_model: True
-  files_list: /home/iasmanis/Documents/nuketown/annot_lists/list_6.txt
+  files_list: /home/iasmanis/Documents/nuketown/annot_lists/list_3.txt
   subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
   extracted_frames_path: /home/iasmanis/Documents/nuketown/frames
-  training: ['norm6', 'norm7', 'norm8', 'norm9']
-  testing: ['norm8', 'norm9']   # get everyone for final train/test
+  #training: ['norm6', 'norm7', 'norm8', 'norm9']
+  training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
+  testing: ['norm7']   # get everyone for final train/test
+  #testing: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
 
 ## states
 # 0: nothing has been done
@@ -54,7 +56,7 @@ model:
   lr_decay: 0.10
   lr_dec_freq: 300
   start_epoch: 1
-  num_epochs: 10 #500
+  num_epochs: 100 #500
   weight_decay: 0.00001   #1e-5
   feat_dim: 90 #78
   n_class: 19 #5

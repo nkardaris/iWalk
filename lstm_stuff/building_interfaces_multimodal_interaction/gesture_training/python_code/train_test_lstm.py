@@ -31,7 +31,7 @@ def list_flatten(data, cat_axis=0, flat_ord='C'):
     data_all = np.concatenate(tuple(data), axis=cat_axis)
     return data_all.flatten(order=flat_ord)
 
-def train_test_lstm(config_file, init_state=None):
+def train_test_lstm(config_file, init_state=None, fresh_run=False):
     """
     Manager function for running a full experiment. Takes
     a YAML configuration file as input and executes all
@@ -78,7 +78,7 @@ def train_test_lstm(config_file, init_state=None):
     ##### STATE 2: db_params acquired, no features computed #####
     print('\n\nState 2: checking features.\n')
 
-    if (params.state < 3):
+    if (params.state < 3 and fresh_run):
         # If not already done, then drop the features in a .pkl file,
         # after computing them based on the poses.
         pf.extract_poses_wrapper(params, db_params)
@@ -213,10 +213,6 @@ def train_test_lstm(config_file, init_state=None):
         params.model.test_name = s.name
         tools.check_paths(os.path.join(params.model.outdir, s.name), 'create')
 
-
-        # DEBUG ZONE
-        params.model.num_epochs = 5
-
         # TODO how to call action_lstm/main.py?
         temp_fname = 'params_temp.yaml'
         with open(temp_fname, 'w') as ftemp:
@@ -266,6 +262,8 @@ if __name__ == '__main__':
     ''')
     parser.add_argument('config', help='the configuration file (YAML format)')
     parser.add_argument('--start_state', '-s', type=int, default=0, help='the initial state (see config for more details)')
+    parser.add_argument('--fresh_run', '-f', action='store_true', help='set this switch if no features have been computed')
+    parser.set_defaults(fresh_run=False)
 
     args = parser.parse_args()
 
@@ -275,7 +273,7 @@ if __name__ == '__main__':
     if (ans != 'y'):
         print('Aborting.')
     else:
-        train_test_lstm(args.config, init_state=args.start_state)
+        train_test_lstm(args.config, init_state=args.start_state, fresh_run=args.fresh_run)
 
 
 

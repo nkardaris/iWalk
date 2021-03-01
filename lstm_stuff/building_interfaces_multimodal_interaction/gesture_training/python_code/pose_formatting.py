@@ -115,7 +115,8 @@ def extract_poses(clip, params, flip_str='_flipped'):
     counter = 0
     zero_cnt = 0
     zero_flip_cnt = 0
-    for i in range(csf, cef+1):
+    # TODO I changed the boundaries here, was getting out-of-bounds @ i==len(array)
+    for i in range(csf-1, cef):
         pose = body_points[max(i, 0), :]    # what is this indexing??
         nzero, joints[0][counter, :] = process_poses(pose, feat_dim)
         if not nzero:
