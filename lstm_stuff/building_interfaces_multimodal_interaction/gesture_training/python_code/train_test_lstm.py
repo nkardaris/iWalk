@@ -203,24 +203,26 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
             #test_label.clear()
             if (i == len(splits)-1):
                 iterate_state(params)
-        else:
+        else:   # this probably never gets called?
             with open(os.path.join(params.paths.split_training, \
                     'dataLSTM.pkl'), 'rb') as fload:
                 train_data, train_label, test_data, test_label = \
                         pkl.load(fload)
 
-        # Preprare the environment for the LSTM
-        params.model.test_name = s.name
-        tools.check_paths(os.path.join(params.model.outdir, s.name), 'create')
+        if params.model_exec:
+            # Preprare the environment for the LSTM
+            params.model.test_name = s.name
+            params.model.data_file = os.path.join(params.paths.split_training, 'dataLSTM.pkl')
+            tools.check_paths(os.path.join(params.model.outdir, s.name), 'create')
 
-        # TODO how to call action_lstm/main.py?
-        temp_fname = 'params_temp.yaml'
-        with open(temp_fname, 'w') as ftemp:
-            yaml.dump(params, ftemp)
-        cmd = 'python2 ~/iWalk/lstm_stuff/action_lstm_iwalk/main_comp.py  {} -r model' \
-                .format(temp_fname)
-        subprocess.call(cmd, shell=True)
-        os.remove(temp_fname)
+            # TODO how to call action_lstm/main.py?
+            temp_fname = 'params_temp.yaml'
+            with open(temp_fname, 'w') as ftemp:
+                yaml.dump(params, ftemp)
+            cmd = 'python2 ~/iWalk/lstm_stuff/action_lstm_iwalk/main_comp.py  {} -r model' \
+                    .format(temp_fname)
+            subprocess.call(cmd, shell=True)
+            os.remove(temp_fname)
 
         # Compute statistics over results
         if params.stats:
@@ -229,7 +231,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
             with open(os.path.join(params.model.outdir, s.name, \
                     'lstm_res_max.pkl'), 'rb') as fload:
                 # WARNING: encoding latin1 is required for some elements
-                # pickled in Python2, includinγ numpy arrays!
+                # pickled in Python2, including numpy arrays!
                 results = pkl.load(fload, encoding='latin1')
 
             test_label = results["target"].transpose() \
@@ -239,6 +241,12 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
             probs = np.squeeze(results["probs"])
             accuracy = tools.compute_accuracy( \
                     classes, test_label+1)
+            print('--- RESULT DUMP ---')
+            print(classes.squeeze())
+            print(test_label+1)
+            print(classes-test_label-1)
+            print('-------------------')
+
             accuracy_all += accuracy
             conf_mat = tools.conf_matrix(test_label+1, \
                     classes, len(db_params.classes))

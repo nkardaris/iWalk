@@ -57,13 +57,12 @@ def process_poses(pose, feat_dim, \
         
         # normalize and remove the origin joint
         joints_norm = (joints_raw - orig) / len_norm
-        np.delete(joints_norm, orig_idx, 0)
-
+        joints_del = np.delete(joints_norm, orig_idx, 0)
         # all NaN entries are cast to zero
-        joints_raw[np.isnan(joints_raw)] = 0
+        joints_del[np.isnan(joints_del)] = 0
         
         # now we just flatten, note that this is row-major by default
-        joints = joints_raw.flatten()
+        joints = joints_del.flatten()
         
     else:
         if np.isnan(sum(orig[0, :])):
@@ -74,7 +73,7 @@ def process_poses(pose, feat_dim, \
             flag += 100
         #print("CAUTION (@process_poses): check failed (code: {}), returning zeroed poses." \
         #        .format(flag))
-        joints = np.zeros((1, dim*(slice_end-slice_start)))
+        joints = np.zeros((1, dim*14))#(slice_end-slice_start-1)))   # -1 for the origin
 
     return (flag == 0), joints
 
@@ -108,7 +107,7 @@ def extract_poses(clip, params, flip_str='_flipped'):
     
     # joints is a length 2 list containing numpy arrays,
     # the first for regular and the second for flipped videos
-    exp_feat_shape = (cef-csf+1, 45)    # WARNING - hardcoded, sorry
+    exp_feat_shape = (cef-csf+1, 14*3)    # WARNING - hardcoded, sorry
     joints = [np.zeros(exp_feat_shape)] * 2
 
     # CAREFUL: loop boundaries are inclusive!

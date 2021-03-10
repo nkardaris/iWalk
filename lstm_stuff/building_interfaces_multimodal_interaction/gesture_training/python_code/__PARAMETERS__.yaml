@@ -43,9 +43,10 @@ test: True
 stats: True
 
 # Parameters for the ML model running in the background
+model_exec: False #True
 model:
   archname: 'basic_lstm_max'
-  data_file: /home/iasmanis/Documents/nuketown/training/test_norm9/dataLSTM.pkl
+  data_file: 'USNET' # to be configured per-split (e.g. /home/iasmanis/Documents/nuketown/training/test_norm9/dataLSTM.pkl)
   max_length: 100
   n_hidden: 256
   n_batch: 256
@@ -56,9 +57,9 @@ model:
   lr_decay: 0.10
   lr_dec_freq: 300
   start_epoch: 1
-  num_epochs: 100 #500
+  num_epochs: 500 #100 #500
   weight_decay: 0.00001   #1e-5
-  feat_dim: 90 #78
+  feat_dim: 84 #14*3*2 #90 #45*2 #78 #default
   n_class: 19 #5
   print_freq: 3
   workers: 1
