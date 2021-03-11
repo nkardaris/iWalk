@@ -81,7 +81,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
     if (params.state < 3 and fresh_run):
         # If not already done, then drop the features in a .pkl file,
         # after computing them based on the poses.
-        pf.extract_poses_wrapper(params, db_params)
+        pf.extract_poses_wrapper(params, db_params, debug_start=-1)
         
         # Save db_params again (not necessary)
         #with open('{}_db_params.pkl'.format(params.basename), 'wb') \

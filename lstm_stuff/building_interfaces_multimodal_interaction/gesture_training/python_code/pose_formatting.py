@@ -37,8 +37,7 @@ def process_poses(pose, feat_dim, \
     else:
         dim = 3
     cut_slice = slice(slice_start, slice_end)
-    joints_raw = np.reshape(pose, (dim, feat_dim_tar)) \
-            .transpose()[cut_slice, :]
+    joints_raw = np.reshape(pose, (feat_dim_tar, dim))[cut_slice, :]
 
     # create a joints_raw-sized dummy array containing "origin" duplicates
     orig = np.matlib.repmat(joints_raw[orig_idx, :], \
