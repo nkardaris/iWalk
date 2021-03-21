@@ -66,7 +66,9 @@ def prepare_lstm(data, label, step, feat_type):
     train_labels = []
 
     if not feat_type:
-        fts = len(data)
+        fts = list(range(len(data[0])))
+    elif isinstance(feat_type, int):
+        fts = [feat_type]
     else:
         fts = feat_type
 
@@ -80,8 +82,15 @@ def prepare_lstm(data, label, step, feat_type):
             train_labels.append(label[i]) # why -1? -> DROPPED IT
 
     print('DEBUG')
+    print('Index-looping: {}'.format(fts))
     print(len(train_data))
     print([train_data[i].shape for i in range(10)])
+    
+    print('Extended debug:')
+    for x in range(3):
+        print(data[x][0])
+        print(data[x][1])
+
 
     return train_data, np.array(train_labels)
 

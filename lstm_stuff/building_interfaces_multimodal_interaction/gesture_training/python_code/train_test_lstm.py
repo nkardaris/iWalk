@@ -175,7 +175,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
                             tools.load_features(c, params)))
 
                 step = 2
-                orig_idx = None #means get everything
+                orig_idx = 0
                 labels = [db_params.annotation[ts_cl_id] \
                         for ts_cl_id in tsi]
                 test_data, test_label = \

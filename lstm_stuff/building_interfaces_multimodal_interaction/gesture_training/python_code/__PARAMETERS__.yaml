@@ -3,17 +3,17 @@
 basename: 'func_test_1'
 
 paths:
-    root: /home/nikos/iWalk
-    code: /home/nikos/code/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code
+    root: /home/iasmanis/iWalk
+    code: /home/iasmanis/code/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code
     
-    training: /home/nikos/Documents/nuketown/training
-    testing: /home/nikos/Documents/nuketown/testing
-    features: /home/nikos/Documents/nuketown/features
+    training: /home/iasmanis/Documents/nuketown/training
+    testing: /home/iasmanis/Documents/nuketown/testing
+    features: /home/iasmanis/Documents/nuketown/features
 reuse:
     features: 1 # boolean
 
 features:
-    path: /home/nikos/Documents/nuketown/features
+    path: /home/iasmanis/Documents/nuketown/features
 dataset:
   name: 'db_func_test_1'
   vocabulary: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
@@ -21,7 +21,7 @@ dataset:
   background_model: True
   files_list: /home/nikos/code/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/iwalk_list_body3d_norm_rodos.txt
   subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
-  extracted_frames_path: /home/nikos/Documents/nuketown/frames
+  extracted_frames_path: /home/iasmanis/Documents/nuketown/frames
   #training: ['norm6', 'norm7', 'norm8', 'norm9']
   training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
   testing: ['norm7']   # get everyone for final train/test
@@ -44,7 +44,7 @@ stats: False
 model_exec: False #True
 model:
   archname: 'basic_lstm_max'
-  data_file: 'USNET' # to be configured per-split (e.g. /home/nikos/Documents/nuketown/training/test_norm9/dataLSTM.pkl)
+  data_file: 'UNSET' # to be configured per-split (e.g. /home/iasmanis/Documents/nuketown/training/test_norm9/dataLSTM.pkl)
   max_length: 100
   n_hidden: 256
   n_batch: 256
@@ -64,7 +64,7 @@ model:
   loss_type: 'CrossEntropyLoss'
   opt: 'SGD'
   benchmark: True
-  outdir: /home/nikos/Documents/nuketown/model_outputs
+  outdir: /home/iasmanis/Documents/nuketown/model_outputs
   test_name: 'UNSET'    # dynamically configured per-split
 
 

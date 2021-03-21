@@ -98,6 +98,11 @@ def extract_poses(clip, params, flip_str='_flipped'):
     # Read from flipped file
     body_points_flip = tools.import_data(points_flip_name)
 
+    # Extended debugging only
+    #with open("/home/iasmanis/Documents/{}.pkl".format(clip.name), 'wb') as fdump:
+    #    pkl.dump([body_points, body_points_flip], fdump)
+    #    raise ValueError
+
     # Get the clip frame boundaries
     csf = int(clip.startFrame)
     cef = int(clip.endFrame)
@@ -107,7 +112,7 @@ def extract_poses(clip, params, flip_str='_flipped'):
     # joints is a length 2 list containing numpy arrays,
     # the first for regular and the second for flipped videos
     exp_feat_shape = (cef-csf+1, 14*3)    # WARNING - hardcoded, sorry
-    joints = [np.zeros(exp_feat_shape)] * 2
+    joints = [np.zeros(exp_feat_shape), np.zeros(exp_feat_shape)]
 
     # CAREFUL: loop boundaries are inclusive!
     counter = 0
@@ -119,8 +124,8 @@ def extract_poses(clip, params, flip_str='_flipped'):
         nzero, joints[0][counter, :] = process_poses(pose, feat_dim)
         if not nzero:
             zero_cnt += 1
-        pose = body_points_flip[max(i, 0), :]
-        nzero, joints[1][counter, :] = process_poses(pose, feat_dim)
+        pose_flipped = body_points_flip[max(i, 0), :]
+        nzero, joints[1][counter, :] = process_poses(pose_flipped, feat_dim)
         if not nzero:
             zero_flip_cnt += 1
         counter += 1
@@ -128,6 +133,11 @@ def extract_poses(clip, params, flip_str='_flipped'):
     print("Out of {} frames, {} normal and {} flipped had zero-poses ({:.3f}%)." \
             .format(counter, zero_cnt, zero_flip_cnt, \
             (zero_cnt+zero_flip_cnt)/counter/2*100))
+
+    # Extended debugging only
+    #with open("/home/iasmanis/Documents/joints_{}.pkl".format(clip.name), 'wb') as fdump:
+    #    pkl.dump(joints, fdump)
+    #    raise ValueError
 
     # Return joints as the output
     return joints
