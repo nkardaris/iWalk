@@ -57,6 +57,7 @@ def prepare_lstm(data, label, step, feat_type):
 		label: a list or numpy array of integers
 		step: an integer
 		feat_type: an integer, to act as an index of data
+                    If it is None, then all data are processed
 	Outputs:
 		train_data: the data to be used for training
 		train_labels: the labels for each data batch
@@ -64,13 +65,19 @@ def prepare_lstm(data, label, step, feat_type):
     train_data = []
     train_labels = []
 
-    for i, d in enumerate(data):
+    if not feat_type:
+        fts = len(data)
+    else:
+        fts = feat_type
 
-        deltas = simple_deltas(d[feat_type])
+    for f in fts:
+        for i, d in enumerate(data):
 
-        td_idxs = slice(0, deltas.shape[0], step)
-        train_data.append(deltas[td_idxs, :])
-        train_labels.append(label[i]) # why -1? -> DROPPED IT
+            deltas = simple_deltas(d[f])
+
+            td_idxs = slice(0, deltas.shape[0], step)
+            train_data.append(deltas[td_idxs, :])
+            train_labels.append(label[i]) # why -1? -> DROPPED IT
 
     print('DEBUG')
     print(len(train_data))

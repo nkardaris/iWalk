@@ -81,7 +81,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
     if (params.state < 3 and fresh_run):
         # If not already done, then drop the features in a .pkl file,
         # after computing them based on the poses.
-        pf.extract_poses_wrapper(params, db_params, debug_start=-1)
+        pf.extract_poses_wrapper(params, db_params)
         
         # Save db_params again (not necessary)
         #with open('{}_db_params.pkl'.format(params.basename), 'wb') \
@@ -146,7 +146,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
                 feats.append(tools.load_features(c, params))
             
             step = 2
-            orig_idx = 0
+            orig_idx = None # means get everything
 
             # Note: feats is a list of numpy arrays and so is
             #   train_data.
@@ -175,7 +175,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
                             tools.load_features(c, params)))
 
                 step = 2
-                orig_idx = 0
+                orig_idx = None #means get everything
                 labels = [db_params.annotation[ts_cl_id] \
                         for ts_cl_id in tsi]
                 test_data, test_label = \
