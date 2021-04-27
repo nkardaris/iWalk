@@ -444,13 +444,13 @@ def infer_main():
 
 class ActionDataset(torch.utils.data.Dataset):
     """
-    Class to wrap the functionalities of a dataloader
+    Class to wrap the functionalities of a dataset
     from the iWalk project.
     """
     
-    def __init__(self, param_dict, transform=None):
+    def __init__(self, param_dict, mode, transform=None):
         """
-        Initialize the dataloader. Should be able to
+        Initialize the dataset entry. Should be able to
         load all necessary aspects of one video clip
         with a specified action class associated with it.
         
@@ -464,25 +464,108 @@ class ActionDataset(torch.utils.data.Dataset):
         """
         self.params = param_dict
         self.transform = transform
+        self.mode = mode
+        self.clip_lens = [len(x) for x in range(param_dict[self.mode]['clips'])]
+
 
     def __len__(self):
-        return self.param_dict.last_idx - self.param_dict.first_idx + 1
+        #return self.param_dict.last_idx - self.param_dict.first_idx + 1
+        return np.sum(self.cilp_lens)
+
+    def idx2coords(self, elems):
+        """
+        Get a list of integers elems, each of which corresponds to a global frame
+        number. Then look through the clips to find which clip this belongs to
+        and what specific local index and return the tuple.
+        """
+
+        # sanity check
+        if any(elems >= len(self)):
+            print("Attempting to access OOB element from a dataset with {} entries!" \
+                    .format(len(self)))
+            raise ValueError
+        
+        # setup the search structure and find the clip number
+        cs = np.cumsum(self.clip_lens)
+        bins = np.searchsorted(cs, elems)
+
+        # find exact coordinates
+        res = []
+        for i, e, b in enumerate(zip(elems, bins)):
+            if b == 0:  # if first clip, local = global
+                r1 = e
+            else:   # else get the local index wrt to previous bin
+                r1 = e - cs[b-1]
+            res.append((b, r1)) # (clip_num, local idx)
+
+        return res
+
 
     def __getitem__(self, idx):
+        """
+        All inputs in idx are GLOBAL indices, must be converted
+        before use!
+        """
         if torch.is_tensor(idx):
-            idx = idx.tolist()
+            idcs = idx.tolist()
+        elif isinstance(idx, int):
+            idcs = [idx]
 
-        fname = self.params['file_fmt'].format(idx)
-        fpath = os.path.join(self.params['root_dir'], \
-                self.params['clip_info']['split_path'], \
-                fname)
-        img = skimage.io.imread(fpath)
-        sample = {'frame': img, 'label': self.params['clip_info']['label']}
+        idcs = self.idx2coords(idcs)
 
-        if self.transform:
-            sample = self.transform(sample)
+        samples = []
+        for idx in idcs:
+            fname = self.params['file_fmt'].format(*idx)    # unpack the tuple into args!
+            fpath = os.path.join(self.params['root_dir'], \
+                    self.params['clip_info']['split_path'], \
+                    fname)
+            img = skimage.io.imread(fpath)
+            sample = {'frame': img, 'label': self.params['clip_info']['labels'][idx[0]]}
 
-        return sample
+            if self.transform:
+                sample = self.transform(sample)
+
+            samples.append(sample)
+
+        return samples
+
+
+def training_manager(model, train_params, split_info, input_size, shuffle_protocol=None):
+    """
+    Function that takes as input a clip information and a model
+    architecture instance to train & evaluate and then executes it all.
+    """
+
+    # Set up data loading
+    data_transforms = {
+        'train': transforms.Compose([
+            transforms.RandomResizedCrop(input_size),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+        ]),
+        'val': transforms.Compose([
+            transforms.Resize(input_size),
+            transforms.CenterCrop(input_size),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+        ]),
+    }
+    ds_dict = {'train': ActionDataset(split_info, data_transforms['train']), \
+            'test': ActionDataset(split_info, data_transforms['test'])}
+    
+
+
+    
+
+    
+    # Now implement some shuffle protocols
+    if shuffle_protocol:
+        print('Data shuffling not yet implemented!')
+        raise NotImplementedError
+
+    for epcoh in train_params['num_epochs']:
+        # TODO do actual work
 
 
 def nuke_main():
