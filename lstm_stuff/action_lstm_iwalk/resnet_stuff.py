@@ -467,10 +467,13 @@ class ActionDataset(torch.utils.data.Dataset):
         self.mode = mode
         self.clip_lens = [len(x) for x in range(param_dict[self.mode]['clips'])]
 
+        self.cs = np.cumsum(self.clip_lens)
+        self.total = self.cs[-1]
+
 
     def __len__(self):
         #return self.param_dict.last_idx - self.param_dict.first_idx + 1
-        return np.sum(self.cilp_lens)
+        return self.total
 
     def idx2coords(self, elems):
         """
@@ -486,17 +489,17 @@ class ActionDataset(torch.utils.data.Dataset):
             raise ValueError
         
         # setup the search structure and find the clip number
-        cs = np.cumsum(self.clip_lens)
-        bins = np.searchsorted(cs, elems)
+        bins = np.searchsorted(self.cs, elems)
 
         # find exact coordinates
         res = []
-        for i, e, b in enumerate(zip(elems, bins)):
+        for e, b in zip(elems, bins):
             if b == 0:  # if first clip, local = global
                 r1 = e
             else:   # else get the local index wrt to previous bin
-                r1 = e - cs[b-1]
-            res.append((b, r1)) # (clip_num, local idx)
+                r1 = e - self.cs[b-1]
+            r2 = r1 + self.params['clip_info'][b]['start_idx']  # convert to absolute local frame number
+            res.append((b, r2)) # (clip_num, local idx)
 
         return res
 
@@ -553,9 +556,6 @@ def training_manager(model, train_params, split_info, input_size, shuffle_protoc
     }
     ds_dict = {'train': ActionDataset(split_info, data_transforms['train']), \
             'test': ActionDataset(split_info, data_transforms['test'])}
-    
-
-
     
 
     
