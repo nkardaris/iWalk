@@ -15,7 +15,8 @@ import os
 import copy
 import tqdm
 import pickle
-import skimage
+import argparse
+from skimage import io
 
 print("--- VERIFYING INSTALLATION ---")
 print("PyTorch Version: ",torch.__version__)
@@ -448,31 +449,35 @@ class ActionDataset(torch.utils.data.Dataset):
     from the iWalk project.
     """
     
-    def __init__(self, param_dict, mode, transform=None):
+    def __init__(self, split_idx, param_dict, mode, transform=None):
         """
         Initialize the dataset entry. Should be able to
-        load all necessary aspects of one video clip
-        with a specified action class associated with it.
+        load all necessary aspects of all video clips with
+        their associated actions becoming frame labels.
         
-        Param dictionary should contain at least:
-            - 'data_root': base path to data
-            - 'annots': annotations list
-            - 'file_fmt': formatting string for data
-            - 'first_idx': where to start formatting
-            - 'last_idx': where to stop formatting
-            - 'clip_info': subdict with clip information
+        Param dictionary can be the db params from the
+        housekeeping modules.
         """
+        
+        possible_modes = ['train', 'test']
+        assert mode in possible_modes, \
+                'Dataset got mode: {}, but expected one of {}' \
+                .format(mode, possible_modes)
+
         self.params = param_dict
         self.transform = transform
         self.mode = mode
-        self.clip_lens = [len(x) for x in range(param_dict[self.mode]['clips'])]
+        self.clip_ids = self.params['splits'][split_idx][mode+'ing']
+        self.clip_lens = []
+        for i in self.clip_ids:
+            clip = self.params['clips'][i]
+            clip_len = int(clip['endFrame'] - clip['startFrame'] + 1)
+            self.clip_lens.append(clip_len)
 
         self.cs = np.cumsum(self.clip_lens)
         self.total = self.cs[-1]
 
-
     def __len__(self):
-        #return self.param_dict.last_idx - self.param_dict.first_idx + 1
         return self.total
 
     def idx2coords(self, elems):
@@ -481,9 +486,8 @@ class ActionDataset(torch.utils.data.Dataset):
         number. Then look through the clips to find which clip this belongs to
         and what specific local index and return the tuple.
         """
-
         # sanity check
-        if any(elems >= len(self)):
+        if any(elems) >= len(self):
             print("Attempting to access OOB element from a dataset with {} entries!" \
                     .format(len(self)))
             raise ValueError
@@ -498,7 +502,7 @@ class ActionDataset(torch.utils.data.Dataset):
                 r1 = e
             else:   # else get the local index wrt to previous bin
                 r1 = e - self.cs[b-1]
-            r2 = r1 + self.params['clip_info'][b]['start_idx']  # convert to absolute local frame number
+            r2 = r1 + self.params['clips'][b]['startFrame']  # convert to absolute local frame number
             res.append((b, r2)) # (clip_num, local idx)
 
         return res
@@ -517,23 +521,19 @@ class ActionDataset(torch.utils.data.Dataset):
         idcs = self.idx2coords(idcs)
 
         samples = []
-        for idx in idcs:
-            fname = self.params['file_fmt'].format(*idx)    # unpack the tuple into args!
-            fpath = os.path.join(self.params['root_dir'], \
-                    self.params['clip_info']['split_path'], \
-                    fname)
-            img = skimage.io.imread(fpath)
-            sample = {'frame': img, 'label': self.params['clip_info']['labels'][idx[0]]}
-
+        for clip, frame in idcs:
+            fpath = self.params['clips'][clip]['frames'].format(frame)
+            img = io.imread(fpath)
             if self.transform:
-                sample = self.transform(sample)
+                img = self.transform(img)
 
+            sample = {'frame': img, 'label': self.params['clips'][clip]['class_label']}
             samples.append(sample)
 
         return samples
 
 
-def training_manager(model, train_params, split_info, input_size, shuffle_protocol=None):
+def training_manager(model, train_params, optimizer,  criterion, split_info, device, input_size):
     """
     Function that takes as input a clip information and a model
     architecture instance to train & evaluate and then executes it all.
@@ -554,10 +554,15 @@ def training_manager(model, train_params, split_info, input_size, shuffle_protoc
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
     }
-    ds_dict = {'train': ActionDataset(split_info, data_transforms['train']), \
-            'test': ActionDataset(split_info, data_transforms['test'])}
-    dl_dict= {x: torch.utils.data.DataLoader(ds_dict[x], batch_size=batch_size, shuffle=True, num_workers=4) for x in ['train', 'test']}
+    ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, data_transforms[mode]) \
+            for mode in ['train', 'test']}
+    dl_dict= {x: torch.utils.data.DataLoader(ds_dict[x], \
+            batch_size=train_params['batch_size'], shuffle=True, num_workers=4) \
+            for x in ['train', 'test']}
 
+    accs = []
+    best_loss = np.infty
+    best_model_sd = {}
     for epoch in tqdm.tqdm(range(train_params['num_epochs'])):
 
         for phase in ['train', 'test']:
@@ -592,12 +597,21 @@ def training_manager(model, train_params, split_info, input_size, shuffle_protoc
             epoch_loss = running_loss/len(dl_dict[phase].dataset)
             epoch_acc = running_corrects.double()/len(dl_dict[phase].dataset)
 
+            if phase == 'train':
+                if epoch_loss < best_loss:
+                    best_loss = epoch_loss
+                    best_model_sd = mode.state_dict
+
+            accs.append(epoch_acc)
+
             print('--- STATS ---')
             print('[{} @ epoch {}] Loss: {:.4f} / Acc: {.4f}' \
                     .format(phase, epoch, epoch_loss, epoch_acc))
 
+    return accs, best_model_sd
 
-def hw_model_setup(model_params, device_id, verbose=False):
+
+def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     """
     Sets up the model and gets it to work with the available hardware
     """
@@ -607,10 +621,10 @@ def hw_model_setup(model_params, device_id, verbose=False):
 
     # Initialize the fine-tuning model for this run
     model_ft, input_size = initialize_model( \
-            model_params["model_name"], \
+            model_params["name"], \
             model_params["num_classes"], \
             model_params["feature_extract"], \
-            use_pretrained=True)
+            use_pretrained=model_params["use_pretrained"])
 
     # Print the model we just instantiated
     if verbose:
@@ -626,7 +640,7 @@ def hw_model_setup(model_params, device_id, verbose=False):
     #  is True.
     params_to_update = model_ft.parameters()
     print("Params to learn:")
-    if feature_extract:
+    if model_params['feature_extract']:
         params_to_update = []
         for name,param in model_ft.named_parameters():
             if param.requires_grad == True:
@@ -638,7 +652,7 @@ def hw_model_setup(model_params, device_id, verbose=False):
                 print("\t",name)
 
     # Observe that all parameters are being optimized
-    optimizer_ft = optim.SGD(params_to_update, lr=0.001, momentum=0.9)
+    optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
 
     # Setup the loss function
     criterion = nn.CrossEntropyLoss()
@@ -646,66 +660,88 @@ def hw_model_setup(model_params, device_id, verbose=False):
     return device, model_ft, input_size, optimizer_ft, criterion
 
 
-def nuke_main():
+def execute(model_params, train_params, opt_params, split_info, outdir, device_id):
 
     """
     Setting up parameters
     """
-    # TODO make this compatible
-
-    # Choose the dumpfile
-    statfile = 'statfile.pkl'
-
-    # Choose which GPU to run on
-    device_id = 3
-
-    # Top level data directory. Here we assume the format of the directory conforms
-    #   to the ImageFolder structure
-    data_dir = "../data/hymenoptera_data"
-
-    # Models to choose from [resnet, alexnet, vgg, squeezenet, densenet, inception]
-    model_name = "resnet"
-
-    # Number of classes in the dataset
-    num_classes = 2
-
-    # Batch size for training (change depending on how much memory you have)
-    batch_size = 8
-
-    # Number of epochs to train for
-    num_epochs = 15
-
-    # Flag for feature extracting. When False, we finetune the whole model,
-    #   when True we only update the reshaped layer params
-    feature_extract = True
-
-
-
     # Set everything up
-    device, model_ft, input_size, optimizer_ft, criterion = hw_model_setup()
-    
-    # Do the work   TODO: make this compatible
-    #training_manager(model, train_params, split_info, input_size, shuffle_protocol=None):
-    training_manager()
-    # Train and evaluate
-    #model_ft, hist = train_model(model_ft, dataloaders_dict, criterion, optimizer_ft, num_epochs=num_epochs, is_inception=(model_name=="inception"))
+    device, model_ft, input_size, optimizer_ft, criterion = hw_model_setup(model_params, opt_params, device_id)
 
-    # Output stuff here # TODO add some kind of persistent exporting
-    with open(statfile, 'wb') as fdump:
-        pickle.dump({ \
-            'model_ft': model_ft, \
-            'hist': hist}, \
-        fdump)
+    # Do the work
+    accs, best_model_sd = training_manager(model_ft, train_params, optimizer_ft, criterion, split_info, device, input_size)
 
+    # Save stuff to disk
+    model_file = os.path.join(outdir, model_params['name']+'.pt')
+    torch.save(model_ft, model_ft.load_state_dict(best_model_sd))
+
+    accuracy_file = os.path.join(outdir, model_params['name']+'_accuracies.pkl')
+    with open(stat_file, 'wb') as fdump:
+        pickle.dump({'accuracy_history': accs}, fdump)
 
 
 ### Driver code
+
+def main(args):
+    
+    model_params = {
+            'name': args.model_name,
+            'num_classes': args.num_classes,
+            'feature_extract': args.feature_extract,
+            'use_pretrained': not args.use_default_init
+            }
+
+    opt_params = {
+            'lr': args.learning_rate,
+            'momentum': args.momentum
+            }
+
+    train_params = {
+            'split_idx': args.split_idx,
+            'batch_size': args.batch_size,
+            'num_epochs': args.num_epochs
+            }
+
+    split_info = {}
+    with open(args.db_params_path, 'rb') as fload:
+        split_info = pickle.load(fload)
+
+    if not args.output_path:
+        args.output_path = args.model_name
+
+    if not os.path.isdir(args.output_path):
+        os.mkdir(args.output_path)
+
+    execute(model_params, train_params, opt_params, split_info, args.output_path, args.device_id)
+
 
 if __name__=='__main__':
     #train_main()
     #infer_main()
 
-    nuke_main()
+    parser = argparse.ArgumentParser(description="""
+    This script trains a torchvision model and saves the weights to disk.
+    """)
+
+    parser.add_argument('db_params_path', help='path to pickle file of the database params (clip info etc.)')
+    parser.add_argument('model_name', help='model to be used')
+    parser.add_argument('num_classes', type=int, help='number of output classes for the model')
+    parser.add_argument('device_id', type=int, help='the GPU device on which to run')
+    parser.add_argument('num_epochs', type=int, help='the number of epochs to train for')
+
+    parser.add_argument('--feature_extract', '-e', action='store_true', help='set this switch to fine-tune all layers')
+    parser.add_argument('--use_default_init', '-u', action='store_true', help='set to use default weight initialization instead of pretrained model')
+    parser.add_argument('--output_path', '-o', help='optional destination directory path for the model and accuracy log')
+    parser.add_argument('--split_idx', '-x', type=int, default=0, help='set the split index to train/test on [default: 0]')
+    parser.add_argument('--batch_size', '-b', type=int, default=128, help='set the batch size [default: 128]')
+    parser.add_argument('--learning_rate', '-l', type=float, default=1e-3, help='initial learning rate [default: 0.001]')
+    parser.add_argument('--momentum', '-m', type=float, default=0.9, help='the momentum parameter for SGD [default: 0.9]')
+
+    parser.set_defaults(feature_extract=False, use_default_init=False)
+
+    args = parser.parse_args()
+
+    main(args)
 
 
 
