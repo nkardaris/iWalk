@@ -480,7 +480,7 @@ class ActionDataset(torch.utils.data.Dataset):
     def __len__(self):
         return self.total
 
-    def idx2coords(self, elems):
+    def idcs2coords(self, elems):
         """
         Get a list of integers elems, each of which corresponds to a global frame
         number. Then look through the clips to find which clip this belongs to
@@ -503,7 +503,28 @@ class ActionDataset(torch.utils.data.Dataset):
             else:   # else get the local index wrt to previous bin
                 r1 = e - self.cs[b-1]
             r2 = r1 + self.params['clips'][b]['startFrame']  # convert to absolute local frame number
-            res.append((b, r2)) # (clip_num, local idx)
+            res.append((b, int(r2))) # (clip_num, local idx)
+
+        return res
+
+    def idx2coords(self, elem):
+        # sanity check
+        if elem >= len(self):
+            print("Attempting to access OOB element from a dataset with {} entries!" \
+                    .format(len(self)))
+            raise ValueError
+        
+        # setup the search structure and find the clip number
+        b = np.searchsorted(self.cs, elem)
+
+        # find exact coordinates
+        if b == 0:  # if first clip, local = global
+            r1 = elem
+        else:   # else get the local index wrt to previous bin
+            r1 = elem - self.cs[b-1]
+        r2 = r1 + self.params['clips'][b]['startFrame']  # convert to absolute local frame number
+        
+        res = (b, int(r2)) # (clip_num, local idx)
 
         return res
 
@@ -513,24 +534,22 @@ class ActionDataset(torch.utils.data.Dataset):
         All inputs in idx are GLOBAL indices, must be converted
         before use!
         """
-        if torch.is_tensor(idx):
-            idcs = idx.tolist()
-        elif isinstance(idx, int):
-            idcs = [idx]
+        #if torch.is_tensor(idx):
+        #    idcs = idx.tolist()
+        #elif isinstance(idx, int):
+        #    idcs = [idx]
 
-        idcs = self.idx2coords(idcs)
+        #idcs = self.idx2coords(idcs)
 
-        samples = []
-        for clip, frame in idcs:
-            fpath = self.params['clips'][clip]['frames'].format(frame)
-            img = io.imread(fpath)
-            if self.transform:
-                img = self.transform(img)
+        clip, frame = self.idx2coords(idx)
+        fpath = self.params['clips'][clip]['frames'].format(frame)
+        img = io.imread(fpath)
+        if self.transform:
+            img = self.transform(img)
 
-            sample = {'frame': img, 'label': self.params['clips'][clip]['class_label']}
-            samples.append(sample)
+        sample = {'frame': img, 'label': self.params['clips'][clip]['class_label']}
 
-        return samples
+        return sample
 
 
 def training_manager(model, train_params, optimizer,  criterion, split_info, device, input_size):
@@ -542,12 +561,14 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     # Set up data loading
     data_transforms = {
         'train': transforms.Compose([
+            transforms.ToPILImage(),
             transforms.RandomResizedCrop(input_size),
             transforms.RandomHorizontalFlip(),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
         'test': transforms.Compose([
+            transforms.ToPILImage(),
             transforms.Resize(input_size),
             transforms.CenterCrop(input_size),
             transforms.ToTensor(),
@@ -574,9 +595,9 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             running_loss = 0.0
             running_corrects = 0
 
-            for frames, labels in dl_dict[phase]:
-                frames = frames.to(device)
-                labels = labels.to(device)
+            for batch in dl_dict[phase]:
+                frames = batch['frame'].to(device)
+                labels = batch['label'].to(device)
 
                 optimizer.zero_grad()
 
@@ -591,7 +612,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                         loss.backward()
                         optimizer.step()
 
-                running_loss += loss.item() * inputs.size(0)
+                running_loss += loss.item() * frames.size(0)
                 running_corrects += torch.sum(preds==labels.data)
 
             epoch_loss = running_loss/len(dl_dict[phase].dataset)
@@ -600,12 +621,12 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             if phase == 'train':
                 if epoch_loss < best_loss:
                     best_loss = epoch_loss
-                    best_model_sd = mode.state_dict
+                    best_model_sd = copy.deepcopy(model.state_dict())
 
             accs.append(epoch_acc)
 
             print('--- STATS ---')
-            print('[{} @ epoch {}] Loss: {:.4f} / Acc: {.4f}' \
+            print('[{} @ epoch {}] Loss: {} / Acc: {}' \
                     .format(phase, epoch, epoch_loss, epoch_acc))
 
     return accs, best_model_sd
@@ -673,10 +694,11 @@ def execute(model_params, train_params, opt_params, split_info, outdir, device_i
 
     # Save stuff to disk
     model_file = os.path.join(outdir, model_params['name']+'.pt')
-    torch.save(model_ft, model_ft.load_state_dict(best_model_sd))
+    model_ft.load_state_dict(best_model_sd)
+    torch.save(model_ft, model_file)
 
     accuracy_file = os.path.join(outdir, model_params['name']+'_accuracies.pkl')
-    with open(stat_file, 'wb') as fdump:
+    with open(accuracy_file, 'wb') as fdump:
         pickle.dump({'accuracy_history': accs}, fdump)
 
 
