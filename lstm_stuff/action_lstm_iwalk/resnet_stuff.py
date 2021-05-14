@@ -474,38 +474,39 @@ class ActionDataset(torch.utils.data.Dataset):
             clip_len = int(clip['endFrame'] - clip['startFrame'] + 1)
             self.clip_lens.append(clip_len)
 
+        self.clip_lens[0] -= 1  # IMPORTANT DETAIL: indexing starts at 0!
         self.cs = np.cumsum(self.clip_lens)
-        self.total = self.cs[-1]
+        self.total = self.cs[-1] + 1 # side effect of above indexing fix
 
     def __len__(self):
         return self.total
 
-    def idcs2coords(self, elems):
-        """
-        Get a list of integers elems, each of which corresponds to a global frame
-        number. Then look through the clips to find which clip this belongs to
-        and what specific local index and return the tuple.
-        """
-        # sanity check
-        if any(elems) >= len(self):
-            print("Attempting to access OOB element from a dataset with {} entries!" \
-                    .format(len(self)))
-            raise ValueError
-        
-        # setup the search structure and find the clip number
-        bins = np.searchsorted(self.cs, elems)
+    #def idcs2coords(self, elems):
+    #    """
+    #    Get a list of integers elems, each of which corresponds to a global frame
+    #    number. Then look through the clips to find which clip this belongs to
+    #    and what specific local index and return the tuple.
+    #    """
+    #    # sanity check
+    #    if any(elems) >= len(self):
+    #        print("Attempting to access OOB element from a dataset with {} entries!" \
+    #                .format(len(self)))
+    #        raise ValueError
+    #    
+    #    # setup the search structure and find the clip number
+    #    bins = np.searchsorted(self.cs, elems)
 
-        # find exact coordinates
-        res = []
-        for e, b in zip(elems, bins):
-            if b == 0:  # if first clip, local = global
-                r1 = e
-            else:   # else get the local index wrt to previous bin
-                r1 = e - self.cs[b-1]
-            r2 = r1 + self.params['clips'][b]['startFrame']  # convert to absolute local frame number
-            res.append((b, int(r2))) # (clip_num, local idx)
+    #    # find exact coordinates
+    #    res = []
+    #    for e, b in zip(elems, bins):
+    #        if b == 0:  # if first clip, local = global
+    #            r1 = e
+    #        else:   # else get the local index wrt to previous bin
+    #            r1 = e - self.cs[b-1]
+    #        r2 = r1 + self.params['clips'][b]['startFrame']  # convert to absolute local frame number
+    #        res.append((b, int(r2))) # (clip_num, local idx)
 
-        return res
+    #    return res
 
     def idx2coords(self, elem):
         # sanity check
@@ -521,10 +522,13 @@ class ActionDataset(torch.utils.data.Dataset):
         if b == 0:  # if first clip, local = global
             r1 = elem
         else:   # else get the local index wrt to previous bin
-            r1 = elem - self.cs[b-1]
-        r2 = r1 + self.params['clips'][b]['startFrame']  # convert to absolute local frame number
+            r1 = elem - self.cs[b-1] - 1
+            # the -1 above is another side effect of the indexing problem in the constructor
+
+        clid = self.clip_ids[b] # get clip index for specific mode -> clip_ids goes from bins to param clip index
+        r2 = r1 + self.params['clips'][clid]['startFrame']  # convert to absolute local frame number
         
-        res = (b, int(r2)) # (clip_num, local idx)
+        res = (clid, int(r2)) # (clip_num, local idx)
 
         return res
 
@@ -543,11 +547,19 @@ class ActionDataset(torch.utils.data.Dataset):
 
         clip, frame = self.idx2coords(idx)
         fpath = self.params['clips'][clip]['frames'].format(frame)
-        img = io.imread(fpath)
+        try:
+            img = io.imread(fpath)
+        except FileNotFoundError:
+            print(idx)
+            print(clip)
+            print(frame)
+            print(fpath)
+            raise Exception
+
         if self.transform:
             img = self.transform(img)
 
-        sample = {'frame': img, 'label': self.params['clips'][clip]['class_label']}
+        sample = {'frame': img, 'label': self.params['clips'][clip]['class_label'], 'dbg': (clip, frame)}
 
         return sample
 
@@ -577,7 +589,44 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     }
     ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, data_transforms[mode]) \
             for mode in ['train', 'test']}
-    dl_dict= {x: torch.utils.data.DataLoader(ds_dict[x], \
+
+    print('Training dataset')
+    print(len(ds_dict['train']))
+    for i in range(0, 30000, 1000):
+        #print(ds_dict['train'][i]['frame'])
+        print(ds_dict['train'][i]['label'])
+    print('Train CS: {}'.format(ds_dict['train'].cs))
+    with open('train_cs.pkl', 'wb') as fout:
+        pickle.dump(ds_dict['train'].cs, fout)
+
+    #print('-----')
+    #print('Test dataset')
+    #print(len(ds_dict['test']))
+    #labels = [0, 0, 0, 0, 0, 0]
+    ##for i in range(len(ds_dict['test'])):
+    ##    #print(ds_dict['train'][i]['frame'])
+    ##    tt = ds_dict['test'][i]
+    ##    if i < 1000 and i > 900:
+    ##        print(tt['dbg'])
+    ##    labels[tt['label']] += 1
+
+    ##print('Test distribution: {}'.format(labels))
+    #print('Test CS: {}'.format(ds_dict['test'].cs))
+
+    #model = torch.load('/home/gasm/Documents/resnet.pt')
+    #model.cuda()
+    #dl_dbg = torch.utils.data.DataLoader(ds_dict['test'], batch_size=20, shuffle=True)
+    #for i, s in enumerate(dl_dbg):
+    #    outputs = model(s['frame'].to(device))
+    #    print(outputs)
+    #    _, preds = torch.max(outputs, 1)
+    #    print(preds)
+    #    print(s['label'])
+    #    break
+
+    #raise Exception
+
+    dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
             batch_size=train_params['batch_size'], shuffle=True, num_workers=4) \
             for x in ['train', 'test']}
 
