@@ -1,0 +1,70 @@
+### This is a list of parameters that are supposed to be read from a YAML file in this part of the system.
+
+basename: 'resnet_test_1'
+
+paths:
+    root: /home/gasm/iWalk
+    code: /home/gasm/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code
+    
+    training: /home/gasm/Documents/nuketown/training
+    testing: /home/gasm/Documents/nuketown/testing
+    features: /home/gasm/Documents/nuketown/features
+reuse:
+    features: 1 # boolean
+
+features:
+    path: /home/gasm/Documents/nuketown/features
+dataset:
+  name: 'db_resnet_test_1'
+  vocabulary: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
+  vocabulary_full: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
+  background_model: True
+  files_list: /home/nikos/code/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/iwalk_list_body3d_norm_rodos.txt
+  subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
+  extracted_frames_path: /gpu-data/gasm/iwalk/frames_folder/
+  training: ['norm6', 'norm7', 'norm8', 'norm9']
+  #training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
+  testing: ['norm7']   # get everyone for final train/test
+  #testing: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
+
+## states
+# 0: nothing has been done
+# 1: parameters set up
+# 2: db_parameters set up
+# 3: features ready, setting up training/testing
+# 4: train/test data ready, beginning execution
+state: 0
+
+# Operations to execute in state 3
+train: True
+test: True
+stats: False
+
+# Parameters for the ML model running in the background
+model_exec: False #True
+model:
+  archname: 'basic_lstm_max'
+  data_file: 'UNSET' # to be configured per-split (e.g. /home/gasm/Documents/nuketown/training/test_norm9/dataLSTM.pkl)
+  max_length: 100
+  n_hidden: 256
+  n_batch: 256
+  learning_rate: 0.1
+  momentum: 0.9
+  grad_clip:  100
+  epoch_size: 100
+  lr_decay: 0.10
+  lr_dec_freq: 300
+  start_epoch: 1
+  num_epochs: 500 #100 #500
+  weight_decay: 0.00001   #1e-5
+  feat_dim: 84 #14*3*2 #90 #45*2 #78 #default
+  n_class: 19 #5
+  print_freq: 3
+  workers: 1
+  loss_type: 'CrossEntropyLoss'
+  opt: 'SGD'
+  benchmark: True
+  outdir: /home/gasm/Documents/nuketown/model_outputs
+  test_name: 'UNSET'    # dynamically configured per-split
+
+
