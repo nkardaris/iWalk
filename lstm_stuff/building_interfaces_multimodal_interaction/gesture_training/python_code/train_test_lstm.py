@@ -74,6 +74,7 @@ def train_test_lstm(config_file, init_state=None, fresh_run=False):
                 as fload:
             db_params = pkl.load(fload)
     
+    raise Exception
 
     ##### STATE 2: db_params acquired, no features computed #####
     print('\n\nState 2: checking features.\n')

@@ -53,6 +53,9 @@ def config_dataset_bm(params):
         bm = True
         actions.append('bm')
         background_actions = set_diff(actions_full, actions)
+
+        print('--- BM ---')
+        print(background_actions)
         if (hasattr(params, 'exclude_bm')):
             background_actions = set_diff( \
                     background_actions, params.exclude_bm)
@@ -91,7 +94,8 @@ def config_dataset_bm(params):
 
         # Find the rosbag
         rosbag = rosbags[v].file # extract the file path
-        _, rosbag_basename = os.path.split(rosbag)
+        _, rosbag_filename = os.path.split(rosbag)
+        rosbag_basename, _ = os.path.splitext(rosbag_filename)
         subject = subject_ids[subject_names \
                 .index(rosbags[v].subject_name)]
     
@@ -124,7 +128,7 @@ def config_dataset_bm(params):
             except ValueError:
                 # this is caught if the annotated action doesn't exist
                 # in the possible actions list
-                if bm and a[2] in background_actions:
+                if bm and (a[2] in background_actions):
                     nact = actions.index('bm')
                     nact_real = actions_full.index(a[2])
                     iter_cnt_full[subject, nact_real] += 1
@@ -151,9 +155,11 @@ def config_dataset_bm(params):
             clips[-1].frames = os.path.join( \
                     params.extracted_frames_path, \
                     rosbag_basename, \
-                    'image{:06}.png')
-            clips[-1].startFrame = float(a[0])
-            clips[-1].endFrame = float(a[1])
+                    '{:08d}.png')
+
+            # -1 due to indexing style starting from 0 for Python
+            clips[-1].startFrame = float(a[0])-1
+            clips[-1].endFrame = float(a[1])-1
 
             if (bm and actions[nact] == 'bm'):
                 clips[-1].class_label = 'bm'
