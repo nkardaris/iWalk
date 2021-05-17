@@ -10,6 +10,52 @@ import numpy as np
 
 # Functions
 
+def dead_spaces(clips):
+    """
+    Function to return dead space clips between a sequence of clips.
+    """
+    anti_frame_seq = []
+    frame_seq = []
+    for c in clips:
+        frame_rng = (int(c['startFrame']), int(c['endFrame']))
+        frame_seq.append(frame_rng)
+
+    # drop the frames before the first/after the last clips as setup frames/irrelevant
+    for i in range(1, len(frame_seq)):
+        anti_rng = (frame_seq[i-1][1]+1, frame_seq[i][0]-1) # inclusive bounds
+        anti_frame_seq.append(anti_rng)
+
+    # construct clip structures for all the above
+    clips = []
+    for af in anti_frame_seq:
+        clips.append(munch.Munch.fromDict({ \
+                'subject_id': -1, 'subject_name': '', 'rosbag': '', \
+                'class_label': '', 'iteration': -1}))
+        clips[-1].subject_id = subject
+        clips[-1].subject_name = subject_names[subject]
+        clips[-1].rosbag = rosbag
+        clips[-1].frames = os.path.join( \
+                params.extracted_frames_path, \
+                rosbag_basename, \
+                '{:08d}.png')
+
+        # -1 due to indexing style starting from 0 for Python
+        clips[-1].startFrame = float(a[0])-1
+        clips[-1].endFrame = float(a[1])-1
+
+        if (bm and actions[nact] == 'bm'):
+            clips[-1].class_label = 'bm'
+            clips[-1].iteration = iter_cnt_full[subject, nact_real]
+        else:
+            clips[-1].class_label = a[2]
+            clips[-1].iteration = iter_cnt[subject, nact]
+
+        clips[-1].class_label = nact
+        clips[-1].name = '{}_{}_{}' \
+            .format(clips[-1].subject_name, \
+            a[2], clips[-1].iteration)
+
+
 def set_diff(l1, l2):
     """
     Computes the set difference of two lists. The output will contain
