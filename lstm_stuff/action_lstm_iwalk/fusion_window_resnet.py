@@ -81,8 +81,8 @@ class WindowDataset(torch.utils.data.Dataset):
     def idx2coords(self, elem):
         # sanity check
         if elem >= len(self):
-            print("Attempting to access OOB element from a dataset with {} entries!" \
-                    .format(len(self)))
+            print("Attempting to access OOB element {} from a dataset with {} entries!" \
+                    .format(elem, len(self)))
             raise ValueError
         
         # setup the search structure and find the clip number
@@ -155,7 +155,7 @@ class WindowDataset(torch.utils.data.Dataset):
         img = self.load_img(clid, frame)
         if self.transform:
             img = self.transform(img)
-        sample = {'frame': img, 'label': self.params['clips'][clid]['class_label'], 'dbg': (clid, frame)}
+        sample = {'frame': img, 'label': self.params['clips'][clid]['class_label'], 'dbg': (clip, frame)}
         return sample
 
 
@@ -188,6 +188,8 @@ class FusionModel(torch.nn.Module):
     """
     Model that concatenates and then fuses feature vectors over a rolling window.
     """
+
+    # TODO: Buffer needs to be batch-dimensional Tensor!!!
 
     def __init__(self, model_core, window_length, num_classes):
         """
@@ -255,18 +257,18 @@ def set_parameter_requires_grad(model, feature_extracting):
             param.requires_grad = False
 
 
-def setup_fusion_model(num_glue, winlen, num_classes, feature_extract, use_pretrained=True):
+def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pretrained=True):
     """
     Set up the fusion model, with a ResNet18 core modified to give a feature vector output,
     concatenated over a frame window to feed into the fusion layers of a fusion model.
     """
     model_core = models.resnet18(pretrained=use_pretrained)
     set_parameter_requires_grad(model_core, feature_extract)
-    num_ftrs = model_ft.fc.in_features
+    num_ftrs = model_core.fc.in_features
     model_core.fc = nn.Linear(num_ftrs, num_glue)
     input_size = 224
 
-    model_fus = FusionModel(model_core.state_dict(), winlen, num_classes)
+    model_fus = FusionModel(model_core, buffer_sz, num_classes)
 
     return model_fus, input_size
 
@@ -346,120 +348,13 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
 def debug_zone(ds_dict, split_info, device):
     print('Training dataset')
     print(len(ds_dict['train']))
-    for i in range(0, 30000, 1000):
-        #print(ds_dict['train'][i]['frame'])
-        print(ds_dict['train'][i]['label'])
-    print('Train CS: {}'.format(ds_dict['train'].cs))
-    with open('train_cs.pkl', 'wb') as fout:
-        pickle.dump(ds_dict['train'].cs, fout)
-
-    print('-----')
-    print('Test dataset')
-    print(len(ds_dict['test']))
-    labels = [0, 0, 0, 0, 0, 0]
-    #for i in range(len(ds_dict['test'])):
-    #    #print(ds_dict['train'][i]['frame'])
-    #    tt = ds_dict['test'][i]
-    #    if i < 1000 and i > 900:
-    #        print(tt['dbg'])
-    #    labels[tt['label']] += 1
-
-    #print('Test distribution: {}'.format(labels))
-    print('Test CS: {}'.format(ds_dict['test'].cs))
-
-    print('Possible classes: {}'.format(split_info['classes']))
-
-    doi = ds_dict['test']
-
-    num_labels = len(split_info['classes'])
-    num_cnts = np.zeros(num_labels)
-    for idx in doi.clip_ids:
-        c = split_info['clips'][idx]
-        num_cnts[c['class_label']] += c['endFrame'] - c['startFrame'] + 1
     
-    weights = 1. / num_cnts
-    print('SAMPLER Base Weights: {}'.format(weights))
+    doi = ds_dict['train']
 
-    weights_all = []
-    for idx in doi.clip_ids:
-        c = split_info['clips'][idx]
-        w = weights[c['class_label']]
-        for i in range(int(c['startFrame']), int(c['endFrame'])+1):
-            weights_all.append(w)
-
-    print('Dataset length: {}, weight length: {}' \
-            .format(len(doi), len(weights_all)))
-
-    dl_sampler = torch.utils.data.WeightedRandomSampler(weights_all, len(weights_all), replacement=False)
-    cnt = 0
-    while (True):
-        ll = list(dl_sampler)
-        ss = set(ll)
-        if 5 in ss:
-            print(cnt)
-            #print(ll)
-            break
-        cnt += 1
-
-    model = torch.load('/home/gasm/Documents/resnet.pt')
-    model.to(device)
-    dl_dbg = torch.utils.data.DataLoader(doi, batch_size=128, sampler=dl_sampler)
-    occ_cnt = np.zeros(len(split_info['classes']))
-    for i, s in enumerate(dl_dbg):
-        for l in s['label']:
-            occ_cnt[l] += 1
-        print('OCCs: {}'.format(occ_cnt))
-        outputs = model(s['frame'].to(device))
-        print(outputs)
-        _, preds = torch.max(outputs, 1)
-        print(preds)
-        print(s['label'])
-        xx = tools.conf_matrix( \
-                s['label'].cpu().detach().numpy(), \
-                preds.cpu().detach().numpy(), \
-                len(split_info['classes']))
-        print('Confusion matrix:\n{}'.format(xx))
-        if i >= 0:
-            break
-
-    print('Final OCCs: {}'.format(occ_cnt))
-
-    i = 0
-    xx = []
-    for i in range(len(doi.clip_lens)):
-        if doi.get_clip_class(i) == 5:
-            continue
-        xx.append(i)
-
-    corrects = 0
-    for i in xx:
-        preds = []
-        labels = []
-        clip = doi.get_clip(i)
-        for idx in range(int(clip['startFrame']), int(clip['endFrame'])+1):
-            s = doi.get_clip_frame(i, idx)
-            frame = s['frame']
-            label = s['label']
-
-            frame = frame.unsqueeze(dim=0).to(device)
-            output = model(frame)
-            _, pred = torch.max(output, 1)
-            pred.detach().cpu()
-            preds.append(pred.tolist()[0])
-            labels.append(label)
-        
-        tabs = np.zeros(len(split_info['classes']))
-        for p in preds:
-            tabs[p] += 1
-        pred_clip = np.argmax(tabs)
-        label_clip = labels[0]
-        if pred_clip == label_clip:
-            corrects += 1
-
-    print('Clip accuracy: {:.3f}'.format(100.0*corrects/len(xx)))
-
-    #print('Expected/Computed:\n{}\n{}' \
-    #        .format(labels, preds))
+    for s in doi:
+        print('An example of dataset frames bundle')
+        print(s['frames'])
+        break
 
     raise Exception
 
@@ -542,21 +437,26 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             running_corrects = 0
 
             for batch in dl_dict[phase]:
-                frames = batch['frame'].to(device)
+                frames = batch['frames'].to(device)
                 labels = batch['label'].to(device)
+                clip, frame = batch['dbg']
 
                 optimizer.zero_grad()
 
                 with torch.set_grad_enabled(phase=='train'):
-                    outputs = model(frames)
-                    loss = criterion(outputs, labels)
+                    bootstrap_batch = ds_dict[phase].get_buffer_bootstrap(clip, frame, model.buffer_sz)
+                    model.bootstrap_buffer(bootstrap_batch)
 
-                    # This might change for average pooling in the output!
-                    _, preds = torch.max(outputs, 1)
+                    for f in frames:
+                        output = model(f)
+                        loss = criterion(outputs, labels)
 
-                    if phase == 'train':
-                        loss.backward()
-                        optimizer.step()
+                        # This might change for average pooling in the output!
+                        _, preds = torch.max(outputs, 1)
+
+                        if phase == 'train':
+                            loss.backward()
+                            optimizer.step()
 
                 running_loss += loss.item() * frames.size(0)
                 running_corrects += torch.sum(preds==labels.data)
@@ -587,11 +487,13 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     device = torch.device("cuda:{}".format(device_id) if torch.cuda.is_available() else "cpu")
 
     # Initialize the fine-tuning model for this run
-    model_ft, input_size = initialize_model( \
-            model_params["name"], \
-            model_params["num_classes"], \
-            model_params["feature_extract"], \
-            use_pretrained=model_params["use_pretrained"])
+    model_ft, input_size = setup_fusion_model(
+            model_params['num_glue'],
+            model_params['buffer_sz'],
+            model_params['num_classes'],
+            model_params['feature_extract'],
+            model_params['use_pretrained']
+            )
 
     # Print the model we just instantiated
     if verbose:
@@ -608,12 +510,14 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     params_to_update = model_ft.parameters()
     print("Params to learn:")
     if model_params['feature_extract']:
+        print('With feature extraction:')
         params_to_update = []
         for name,param in model_ft.named_parameters():
             if param.requires_grad == True:
                 params_to_update.append(param)
                 print("\t",name)
     else:
+        print('Without feature extraction:')
         for name,param in model_ft.named_parameters():
             if param.requires_grad == True:
                 print("\t",name)
@@ -656,7 +560,9 @@ def main(args):
             'name': args.model_name,
             'num_classes': args.num_classes,
             'feature_extract': args.feature_extract,
-            'use_pretrained': not args.use_default_init
+            'use_pretrained': not args.use_default_init,
+            'buffer_sz': args.fusion_buffer_sz,
+            'num_glue': args.fusion_glue_sz
             }
 
     opt_params = {
@@ -700,10 +606,12 @@ if __name__=='__main__':
     parser.add_argument('device_id', type=int, help='the GPU device on which to run')
     parser.add_argument('num_epochs', type=int, help='the number of epochs to train for')
     parser.add_argument('winlen', type=int, help='the number of frames per window')
+    parser.add_argument('fusion_buffer_sz', type=int, help='buffer depth in the fusion model')
+    parser.add_argument('fusion_glue_sz', type=int, help='resnet output size in the fusion model')
 
     parser.add_argument('--wingap', '-w', type=int, help='the difference between window starts [default: same as winlen]')
     parser.add_argument('--feature_extract', '-e', action='store_true', help='set this switch to fine-tune all layers')
-    parser.add_argument('--use_default_init', '-u', action='store_true', help='set to use default weight initialization instead of pretrained model')
+    parser.add_argument('--use_default_init', '-u', action='store_true', help='set to use default weight inits instead of the pretrained model')
     parser.add_argument('--no_sampler_balancing', '-n', action='store_true', help='disable weighted sampling')
     parser.add_argument('--output_path', '-o', help='optional destination directory path for the model and accuracy log')
     parser.add_argument('--split_idx', '-x', type=int, default=0, help='set the split index to train/test on [default: 0]')
