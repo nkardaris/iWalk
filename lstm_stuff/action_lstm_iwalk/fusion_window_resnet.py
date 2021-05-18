@@ -131,7 +131,19 @@ class WindowDataset(torch.utils.data.Dataset):
             raise FileNotFoundError
 
 
+    def get_batch_buffer_bootstrap(self, coords, buffer_sz):
+        """
+        Get buffer initializations for an entire batch of data
+        """
+        buffer_stack = []
+        for clip, frame_after in coords:
+            buffer_stack.append(self.get_buffer_bootstrap(clip, frame_after, buffer_sz))
+        return torch.stack(buffer_stack, dim=0)
+
     def get_buffer_bootstrap(self, clip, frame_after, buffer_sz):
+        """
+        Get a buffer initialization for a single window of data
+        """
         imgs = []
         frame_ids = list(range(frame_after-buffer_sz, frame_after))
         for f in frame_ids:
@@ -146,11 +158,17 @@ class WindowDataset(torch.utils.data.Dataset):
 
 
     def get_clip(self, idx):
+        """
+        Get a reference to a specific clip
+        """
         clid = self.clip_ids[idx]
         return self.params['clips'][clid]
 
 
     def get_clip_frame(self, clip, frame):
+        """
+        Get a single frame sample from a specific clip/frame pair
+        """
         clid = self.clip_ids[clip]
         img = self.load_img(clid, frame)
         if self.transform:
@@ -191,7 +209,7 @@ class FusionModel(torch.nn.Module):
 
     # TODO: Buffer needs to be batch-dimensional Tensor!!!
 
-    def __init__(self, model_core, window_length, num_classes):
+    def __init__(self, model_core, buffer_sz, num_classes):
         """
         Given a core model to, run it on sequential frames, storing a buffer of results
         for efficiency, and glue the results together via an FC output layer.
@@ -199,52 +217,69 @@ class FusionModel(torch.nn.Module):
         super(FusionModel, self).__init__()
 
         self.core = copy.deepcopy(model_core)
-        self.glue = nn.Linear(self.core.fc.out_features*window_length, num_classes)
+        self.glue = nn.Linear(self.core.fc.out_features*buffer_sz, num_classes)
         self.buffer = []
-        self.winlen = window_length
+        self.buffer_sz = buffer_sz
         self.numclasses = num_classes
 
-    def get_buffer_tensor(self):
-        """
-        Convert internal buffer to a tensor
-        """
-        if len(self.buffer) != self.winlen:
-            print('WARNING: requested buffer at capacity {} / {}' \
-                    .format(len(self.buffer), self.winlen))
-        return torch.cat(self.buffer)
 
-    def bootstrap_buffer(img_batch):
+    def bootstrap_buffer(self, window_batch):
         """
         Initialize buffer from raw data.
+        Input volume is of the form:
+            batch_sz * buffer_sz * <...img_dims>
+        Buffer size will be:
+            batch_sz * buffer_sz * encoding_dim
         """
-        self.buffer = []
+        # treat window batches as an image megabatch
+        batch_dim = window_batch.shape[0] * window_batch.shape[1]
+        img_batch = window_batch.view((batch_dim, *(window_batch.shape[2:])))
+
+        # untangle to get batch-buffer representation
         encodings = self.core(img_batch)
-        for i in encodings.shape[0]:
-            self.buffer.append(encodings[i,...].squeeze())
+        self.buffer = encodings.view((window_batch.shape[0], window_batch.shape[1], -1))
+
 
     def update_buffer(self, x):
         """
-        Update internal buffer. If at capacity, remove element at [0]
-        befor appending the new element, returning True.
-        If not, just append and return False.
+        Update internal buffer with new data.
+        Input volume is:
+            batch_sz * encoding_dim
         """
-        if len(self.buffer) < self.winlen:
-            self.buffer.append(x.squeeze())
-            return False
+        # pick out all buffer elements except the oldest in the buffer
+        indices = torch.tensor(list(range(1, self.buffer_sz))).to(next(self.parameters()).device)
+        new_buffer = torch.index_select(self.buffer, 1, indices)
 
-        del self.buffer[0]
-        self.buffer.append(x.squueze())
-        return True
+        # then simply concatenate the new buffer with the new batch of encodings
+        self.buffer = torch.cat((new_buffer, x.unsqueeze(dim=1)), dim=1)
+
+
+    def _apply(self, fn):
+        """
+        Override .to() etc. methods to work on the buffer as well.
+        """
+        super(FusionModel, self)._apply(fn)
+        if isinstance(self.buffer, torch.Tensor):
+            self.buffer = fn(self.buffer)
+        return self 
+
 
     def forward(self, data_in):
+        """
+        This is tricky:
+            data_in is a single window
+            we need to access the buffer slice for our batches
+            we do this by reshaping the buffer as:
+                batch_size * [flattened everything else]
+            this way the glue layer goes through ok
+        """
+        #print('Forward data IN: {}'.format(data_in.shape))
         x = self.core(data_in)
-        flag = self.update_buffer(x)
-        if flag:
-            x = self.get_buffer_tensor()
-            x = self.glue(x)
-            return x
-        else:
-            return None
+        self.update_buffer(x)
+        x = self.buffer.view((self.buffer.shape[0], -1))
+        x = self.glue(x)
+        return x
+
 
 # Functions
 
@@ -345,24 +380,47 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
 
     return model_ft, input_size
 
-def debug_zone(ds_dict, split_info, device):
+def debug_zone(ds_dict, split_info, device, model):
     print('Training dataset')
     print(len(ds_dict['train']))
     
     doi = ds_dict['train']
 
+    bootstrap_batch = doi.get_batch_buffer_bootstrap([(1,10), (10, 15)], model.buffer_sz)
+    model.bootstrap_buffer(bootstrap_batch.to(device))
+
+    print('Bootstrap batch: {}'.format(bootstrap_batch.shape))
+    print('Buffer: {}'.format(model.buffer.shape))
+
     for s in doi:
         print('An example of dataset frames bundle')
-        print(s['frames'])
+        print(s['frames'][0].shape)
         break
+
+
+    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=2, shuffle=True, num_workers=4) 
+ 
+    for batch in dbg_dl:
+
+        # batch['frames'] is a list
+        # length: winlen, elements: batch * [image_dims]
+
+        print(len(batch['frames']))
+        print(batch['frames'][0].shape)
+        for f in batch['frames']:
+            outputs = model(f.to(device))
+            f.cpu().detach()
+        print('Model outputs: {}'.format(outputs.shape))
+        print('Buffer size: {}'.format(model.buffer.shape))
+        outputs.cpu().detach()
 
     raise Exception
 
 
 def get_weighted_sampler(split_info, dataset, replacement=True):
-    '''
+    """
     Returns a sampler object for balanced sampling in a given dataset
-    '''
+    """
     num_labels = len(split_info['classes'])
     num_cnts = np.zeros(num_labels)
     for idx in dataset.clip_ids:
@@ -408,7 +466,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             train_params['winlen'], train_params['wingap'], data_transforms[mode]) \
             for mode in ['train', 'test']}
 
-    #debug_zone(ds_dict, split_info, device)
+    debug_zone(ds_dict, split_info, device, model)
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
         dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
@@ -444,7 +502,8 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                 optimizer.zero_grad()
 
                 with torch.set_grad_enabled(phase=='train'):
-                    bootstrap_batch = ds_dict[phase].get_buffer_bootstrap(clip, frame, model.buffer_sz)
+                    coords = list(zip(clip, frame))
+                    bootstrap_batch = ds_dict[phase].get_batch_buffer_bootstrap(coords, model.buffer_sz)
                     model.bootstrap_buffer(bootstrap_batch)
 
                     for f in frames:
