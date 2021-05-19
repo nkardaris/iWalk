@@ -17,6 +17,10 @@ import tqdm
 import pickle
 import argparse
 from skimage import io
+import traceback
+
+# extra import
+from pytorch_memlab import MemReporter
 
 # local import
 import tools
@@ -25,6 +29,10 @@ print("--- VERIFYING INSTALLATION ---")
 print("PyTorch Version: ",torch.__version__)
 print("Torchvision Version: ",torchvision.__version__)
 print("Number of GPUs available: {}".format(torch.cuda.device_count()))
+print("cuDNN backend is: {}".format('on' if torch.backends.cudnn.enabled else 'off'))
+#if torch.backends.cudnn.enabled:
+#    print('Disabling cuDNN...')
+#    torch.backends.cudnn.enabled = False
 print("--- VERIFICATION DONE ---")
 
 
@@ -221,6 +229,7 @@ class FusionModel(torch.nn.Module):
         self.buffer = []
         self.buffer_sz = buffer_sz
         self.numclasses = num_classes
+        self.lsm = nn.LogSoftmax(dim=0)
 
 
     def bootstrap_buffer(self, window_batch):
@@ -237,6 +246,7 @@ class FusionModel(torch.nn.Module):
 
         # untangle to get batch-buffer representation
         encodings = self.core(img_batch)
+        print('Encodings: {}'.format(encodings.shape))
         self.buffer = encodings.view((window_batch.shape[0], window_batch.shape[1], -1))
 
 
@@ -249,7 +259,7 @@ class FusionModel(torch.nn.Module):
         # pick out all buffer elements except the oldest in the buffer
         indices = torch.tensor(list(range(1, self.buffer_sz))).to(next(self.parameters()).device)
         new_buffer = torch.index_select(self.buffer, 1, indices)
-
+        
         # then simply concatenate the new buffer with the new batch of encodings
         self.buffer = torch.cat((new_buffer, x.unsqueeze(dim=1)), dim=1)
 
@@ -267,7 +277,7 @@ class FusionModel(torch.nn.Module):
     def forward(self, data_in):
         """
         This is tricky:
-            data_in is a single window
+            data_in is a window batch
             we need to access the buffer slice for our batches
             we do this by reshaping the buffer as:
                 batch_size * [flattened everything else]
@@ -276,8 +286,9 @@ class FusionModel(torch.nn.Module):
         #print('Forward data IN: {}'.format(data_in.shape))
         x = self.core(data_in)
         self.update_buffer(x)
-        x = self.buffer.view((self.buffer.shape[0], -1))
-        x = self.glue(x)
+        buff = self.buffer.view((self.buffer.shape[0], -1))
+        x = self.glue(buff)
+        x = self.lsm(x)
         return x
 
 
@@ -381,6 +392,9 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
     return model_ft, input_size
 
 def debug_zone(ds_dict, split_info, device, model):
+
+    reporter = MemReporter()
+
     print('Training dataset')
     print(len(ds_dict['train']))
     
@@ -390,7 +404,7 @@ def debug_zone(ds_dict, split_info, device, model):
     model.bootstrap_buffer(bootstrap_batch.to(device))
 
     print('Bootstrap batch: {}'.format(bootstrap_batch.shape))
-    print('Buffer: {}'.format(model.buffer.shape))
+    print('Buffer state: {}\n{}'.format(model.buffer.shape, model.buffer))
 
     for s in doi:
         print('An example of dataset frames bundle')
@@ -400,19 +414,32 @@ def debug_zone(ds_dict, split_info, device, model):
 
     dbg_dl = torch.utils.data.DataLoader(doi, batch_size=2, shuffle=True, num_workers=4) 
  
-    for batch in dbg_dl:
+    batch = []
+    for b in dbg_dl:
+        batch = b
+        break
 
         # batch['frames'] is a list
         # length: winlen, elements: batch * [image_dims]
 
-        print(len(batch['frames']))
-        print(batch['frames'][0].shape)
-        for f in batch['frames']:
-            outputs = model(f.to(device))
-            f.cpu().detach()
-        print('Model outputs: {}'.format(outputs.shape))
-        print('Buffer size: {}'.format(model.buffer.shape))
-        outputs.cpu().detach()
+    model.eval()
+    #with torch.no_grad():       # CUDA OOM without this... why?
+    lim = 20
+    try:
+        for i in tqdm.tqdm(range(lim)):
+            print(len(batch['frames']))
+            print(batch['frames'][0].shape)
+            for x, f in enumerate(batch['frames']):
+                outputs = model(f.to(device))
+                f.cpu().detach()
+
+            #print('Model outputs: {}'.format(outputs.shape))
+            #print('Buffer size: {}'.format(model.buffer.shape))
+            #outputs.cpu().detach()
+    except:
+        print('Buffer state: {}\n{}'.format(model.buffer.shape, model.buffer))
+        reporter.report()
+        traceback.print_exc()
 
     raise Exception
 
@@ -466,9 +493,12 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             train_params['winlen'], train_params['wingap'], data_transforms[mode]) \
             for mode in ['train', 'test']}
 
-    debug_zone(ds_dict, split_info, device, model)
+    #debug_zone(ds_dict, split_info, device, model)
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
+        print('Fix the sampler logic for windows!!!')
+        raise NotImplementedError
+
         dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
         dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
                 batch_size=train_params['batch_size'], \
@@ -495,30 +525,35 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             running_corrects = 0
 
             for batch in dl_dict[phase]:
-                frames = batch['frames'].to(device)
-                labels = batch['label'].to(device)
+                frames = batch['frames']
+                labels = batch['label']
                 clip, frame = batch['dbg']
 
-                optimizer.zero_grad()
+                # bootstrap the model's buffer
+                coords = list(zip(clip, frame))
+                bootstrap_batch = ds_dict[phase] \
+                        .get_batch_buffer_bootstrap(coords, model.buffer_sz)
+                model.bootstrap_buffer(bootstrap_batch.to(device))
 
-                with torch.set_grad_enabled(phase=='train'):
-                    coords = list(zip(clip, frame))
-                    bootstrap_batch = ds_dict[phase].get_batch_buffer_bootstrap(coords, model.buffer_sz)
-                    model.bootstrap_buffer(bootstrap_batch)
+                # now loop for all frames in the sample
+                for frame in frames:
+                    optimizer.zero_grad()   # hopefully this fixes the CUDA OOM error
 
-                    for f in frames:
-                        output = model(f)
-                        loss = criterion(outputs, labels)
+                    with torch.set_grad_enabled(phase=='train'):
+                        outputs = model(frame.to(device))   # internally updates buffer
 
                         # This might change for average pooling in the output!
-                        _, preds = torch.max(outputs, 1)
+                        #_, preds = torch.max(outputs, 1)
+                        print("Outputs: {}, labels: {}".format(outputs.shape, labels.shape))
+                        loss = criterion(outputs.cpu(), labels)
 
                         if phase == 'train':
                             loss.backward()
                             optimizer.step()
 
-                running_loss += loss.item() * frames.size(0)
-                running_corrects += torch.sum(preds==labels.data)
+                        running_loss += loss.item()
+                        _, preds = torch.max(outputs.cpu(), 1)
+                        running_corrects += torch.sum(preds==labels.data)
 
             epoch_loss = running_loss/len(dl_dict[phase].dataset)
             epoch_acc = running_corrects.double()/len(dl_dict[phase].dataset)
