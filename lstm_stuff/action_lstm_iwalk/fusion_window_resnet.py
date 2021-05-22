@@ -138,33 +138,6 @@ class WindowDataset(torch.utils.data.Dataset):
             print(fpath)
             raise FileNotFoundError
 
-
-    def get_batch_buffer_bootstrap(self, coords, buffer_sz):
-        """
-        Get buffer initializations for an entire batch of data
-        """
-        buffer_stack = []
-        for clip, frame_after in coords:
-            buffer_stack.append(self.get_buffer_bootstrap(clip, frame_after, buffer_sz))
-        return torch.stack(buffer_stack, dim=0)
-
-    def get_buffer_bootstrap(self, clip, frame_after, buffer_sz):
-        """
-        Get a buffer initialization for a single window of data
-        """
-        imgs = []
-        frame_ids = list(range(frame_after-buffer_sz, frame_after))
-        for f in frame_ids:
-            try:
-                img = self.load_img(clip, f)
-                if self.transform:
-                    img = self.transform(img)
-                imgs.append(img)
-            except FileNotFoundError:
-                continue
-        return torch.stack(imgs, dim=0)
-
-
     def get_clip(self, idx):
         """
         Get a reference to a specific clip
@@ -204,9 +177,15 @@ class WindowDataset(torch.utils.data.Dataset):
             img = self.load_img(clip, frame)
             if self.transform:
                 img = self.transform(img)
-            imgs.append(img)
+            imgs.append(img.unsqueeze(0))
 
-        sample = {'frames': imgs, 'label': self.params['clips'][clip]['class_label'], 'dbg': (clip, frame)}
+        img_tensor = torch.cat(imgs, dim=0)
+
+        # the output batch should be a dictionary containing:
+        #   'frames': batch_size * window_size * <img_dims> - Tensor
+        #   'label': batch_size - Tensor
+        #   'dbg': batch_size - list of tuples
+        sample = {'frames': img_tensor, 'label': self.params['clips'][clip]['class_label'], 'dbg': (clip, frame)}
         return sample
 
 
@@ -214,9 +193,6 @@ class FusionModel(torch.nn.Module):
     """
     Model that concatenates and then fuses feature vectors over a rolling window.
     """
-
-    # TODO: Buffer needs to be batch-dimensional Tensor!!!
-
     def __init__(self, model_core, buffer_sz, num_classes):
         """
         Given a core model to, run it on sequential frames, storing a buffer of results
@@ -224,72 +200,40 @@ class FusionModel(torch.nn.Module):
         """
         super(FusionModel, self).__init__()
 
-        self.core = copy.deepcopy(model_core)
-        self.glue = nn.Linear(self.core.fc.out_features*buffer_sz, num_classes)
-        self.buffer = []
-        self.buffer_sz = buffer_sz
-        self.numclasses = num_classes
-        self.lsm = nn.LogSoftmax(dim=0)
+        self.core = model_core
+        self.glue_sz = self.core.fc.out_features*buffer_sz
+        self.glue = nn.Linear(self.glue_sz, num_classes)
+        self.num_classes = num_classes
+        self.lsm = nn.LogSoftmax(dim=0)     # TODO is the dimension correct?
 
-
-    def bootstrap_buffer(self, window_batch):
-        """
-        Initialize buffer from raw data.
-        Input volume is of the form:
-            batch_sz * buffer_sz * <...img_dims>
-        Buffer size will be:
-            batch_sz * buffer_sz * encoding_dim
-        """
-        # treat window batches as an image megabatch
-        batch_dim = window_batch.shape[0] * window_batch.shape[1]
-        img_batch = window_batch.view((batch_dim, *(window_batch.shape[2:])))
-
-        # untangle to get batch-buffer representation
-        encodings = self.core(img_batch)
-        print('Encodings: {}'.format(encodings.shape))
-        self.buffer = encodings.view((window_batch.shape[0], window_batch.shape[1], -1))
-
-
-    def update_buffer(self, x):
-        """
-        Update internal buffer with new data.
-        Input volume is:
-            batch_sz * encoding_dim
-        """
-        # pick out all buffer elements except the oldest in the buffer
-        indices = torch.tensor(list(range(1, self.buffer_sz))).to(next(self.parameters()).device)
-        new_buffer = torch.index_select(self.buffer, 1, indices)
-        
-        # then simply concatenate the new buffer with the new batch of encodings
-        self.buffer = torch.cat((new_buffer, x.unsqueeze(dim=1)), dim=1)
-
-
-    def _apply(self, fn):
-        """
-        Override .to() etc. methods to work on the buffer as well.
-        """
-        super(FusionModel, self)._apply(fn)
-        if isinstance(self.buffer, torch.Tensor):
-            self.buffer = fn(self.buffer)
-        return self 
-
+        torch.nn.init.normal_(self.glue.weight)    # this initialization is a bit dumb
 
     def forward(self, data_in):
         """
-        This is tricky:
-            data_in is a window batch
-            we need to access the buffer slice for our batches
-            we do this by reshaping the buffer as:
-                batch_size * [flattened everything else]
-            this way the glue layer goes through ok
+        Input data is 5-dimensional:
+            batch_sz * window_sz * img_channels * img_H * img_W
+        We first squash the first two dimensions together to create a volume of dims:
+            [batch x window] * img_channels * img_H * img_W
+        Then:
+            1. feed that through the core model to get the feature vectors
+                [batch x window] * self.core.fc.out_features
+            2. then view that tensor as
+                batch_sz * self.glue_sz
+            3. feed it through the glue layer to get the raw output
+                batch_sz * n_class
+            4. finally get the clean output via the exit layer (e.g. logsoftmax)
+        
         """
-        #print('Forward data IN: {}'.format(data_in.shape))
-        x = self.core(data_in)
-        self.update_buffer(x)
-        buff = self.buffer.view((self.buffer.shape[0], -1))
-        x = self.glue(buff)
-        x = self.lsm(x)
-        return x
+        data_rb = data_in.view((data_in.shape[0]*data_in.shape[1], *data_in.shape[2:]))
+        #print('Forward data IN: {}\n{}'.format(data_in.shape, data_in))
+        fvr = self.core(data_rb)
+        #print('Feature vectors raw: {}\n{}'.format(x.shape, x))
+        fv = fvr.view((data_in.shape[0], self.glue_sz))  # this is line is also a sanity check
+        #print('Feature vectors: {}\n{}'.format(feature_vec.shape, feature_vec))
+        gl = self.glue(fv)
+        #print('Raw outputs: {}\n{}'.format(x.shape, x))
+        ret = self.lsm(gl)
+        return ret
 
 
 # Functions
@@ -303,6 +247,15 @@ def set_parameter_requires_grad(model, feature_extracting):
             param.requires_grad = False
 
 
+def deactivate_batchnorm(m):
+    if isinstance(m, nn.BatchNorm2d):
+        m.reset_parameters()
+        m.eval()
+        with torch.no_grad():
+            m.weight.fill_(1.0)
+            m.bias.zero_()
+
+
 def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pretrained=True):
     """
     Set up the fusion model, with a ResNet18 core modified to give a feature vector output,
@@ -310,6 +263,8 @@ def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pr
     """
     model_core = models.resnet18(pretrained=use_pretrained)
     set_parameter_requires_grad(model_core, feature_extract)
+    model_core.eval()
+    model_core.apply(deactivate_batchnorm)
     num_ftrs = model_core.fc.in_features
     model_core.fc = nn.Linear(num_ftrs, num_glue)
     input_size = 224
@@ -391,7 +346,7 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
 
     return model_ft, input_size
 
-def debug_zone(ds_dict, split_info, device, model):
+def debug_zone(ds_dict, split_info, device, model, optimizer):
 
     reporter = MemReporter()
 
@@ -400,17 +355,10 @@ def debug_zone(ds_dict, split_info, device, model):
     
     doi = ds_dict['train']
 
-    bootstrap_batch = doi.get_batch_buffer_bootstrap([(1,10), (10, 15)], model.buffer_sz)
-    model.bootstrap_buffer(bootstrap_batch.to(device))
-
-    print('Bootstrap batch: {}'.format(bootstrap_batch.shape))
-    print('Buffer state: {}\n{}'.format(model.buffer.shape, model.buffer))
-
     for s in doi:
         print('An example of dataset frames bundle')
-        print(s['frames'][0].shape)
+        print(s['frames'].shape)
         break
-
 
     dbg_dl = torch.utils.data.DataLoader(doi, batch_size=2, shuffle=True, num_workers=4) 
  
@@ -419,27 +367,54 @@ def debug_zone(ds_dict, split_info, device, model):
         batch = b
         break
 
-        # batch['frames'] is a list
-        # length: winlen, elements: batch * [image_dims]
+    print('Batch frames shape: {}'.format(batch['frames'].shape))
+    print('Batch labels shape: {}'.format(batch['label'].shape))
 
     model.eval()
-    #with torch.no_grad():       # CUDA OOM without this... why?
-    lim = 20
-    try:
-        for i in tqdm.tqdm(range(lim)):
-            print(len(batch['frames']))
-            print(batch['frames'][0].shape)
-            for x, f in enumerate(batch['frames']):
-                outputs = model(f.to(device))
-                f.cpu().detach()
 
-            #print('Model outputs: {}'.format(outputs.shape))
-            #print('Buffer size: {}'.format(model.buffer.shape))
-            #outputs.cpu().detach()
-    except:
-        print('Buffer state: {}\n{}'.format(model.buffer.shape, model.buffer))
-        reporter.report()
-        traceback.print_exc()
+    #with torch.no_grad():
+    for i in tqdm.tqdm(range(10000)):
+        preds = model(batch['frames'].to(device))
+        res = torch.max(preds, dim=1)
+        print('Network results: {}'.format(res))
+        print('Groundtruth labels: {}'.format(batch['label']))
+
+
+#    #with torch.no_grad():       # CUDA OOM without this... why?
+#    lim = 100
+#    #model.core.eval()
+#    #model.eval()
+#    try:
+#        for i in tqdm.tqdm(range(lim)):
+#            print('Frame batchlets in window: {}'.format(len(batch['frames'])))
+#            print('Batchlet shape: {}'.format(batch['frames'][0].shape))
+#            for x, f in enumerate(batch['frames']):
+#                #print('Frame data:\n{}'.format(f))
+#                optimizer.zero_grad()
+#                
+#                #for param in model.parameters():
+#                #    param.grad = None
+#                #for param in model.core.parameters():
+#                #    param.grad=None
+#                #model.buffer.grad = None
+#                #model.core.fc.grad = None
+#                outputs = model(f.to(device))
+#                #print('Buffer gradient shape: {}'.format(model.buffer.grad.shape))
+#                #print('Core model FC gradient shape: {}'.format(model.core.fc.weight.grad.shape))
+#                #print('Output gradient shape: {}'.format(outputs.grad.shape))
+#                f.cpu().detach()
+#
+#            #print('Model outputs: {}'.format(outputs.shape))
+#            #print('Buffer size: {}'.format(model.buffer.shape))
+#            #outputs.cpu().detach()
+#    except:
+#        reporter.report()
+#        traceback.print_exc()
+#        #print('Buffer gradient shape: {}'.format(model.buffer.grad.shape))
+#        #print('Core model FC gradient shape: {}'.format(model.core.fc.weight.grad.shape))
+#        #print('Output gradient shape: {}'.format(outputs.grad.shape))
+#    finally:
+#        print('Buffer state: {}\n{}'.format(model.buffer.shape, model.buffer))
 
     raise Exception
 
@@ -493,7 +468,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             train_params['winlen'], train_params['wingap'], data_transforms[mode]) \
             for mode in ['train', 'test']}
 
-    #debug_zone(ds_dict, split_info, device, model)
+    #debug_zone(ds_dict, split_info, device, model, optimizer)
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
         print('Fix the sampler logic for windows!!!')
@@ -527,33 +502,25 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             for batch in dl_dict[phase]:
                 frames = batch['frames']
                 labels = batch['label']
-                clip, frame = batch['dbg']
+                clip, frame_num = batch['dbg']
 
-                # bootstrap the model's buffer
-                coords = list(zip(clip, frame))
-                bootstrap_batch = ds_dict[phase] \
-                        .get_batch_buffer_bootstrap(coords, model.buffer_sz)
-                model.bootstrap_buffer(bootstrap_batch.to(device))
+                optimizer.zero_grad()
 
-                # now loop for all frames in the sample
-                for frame in frames:
-                    optimizer.zero_grad()   # hopefully this fixes the CUDA OOM error
+                with torch.set_grad_enabled(phase=='train'):
+                    outputs = model(frames.to(device))   # internally updates buffer
 
-                    with torch.set_grad_enabled(phase=='train'):
-                        outputs = model(frame.to(device))   # internally updates buffer
+                    # This might change for average pooling in the output!
+                    #_, preds = torch.max(outputs, 1)
+                    #print("Outputs: {}, labels: {}".format(outputs.shape, labels.shape))
+                    loss = criterion(outputs.cpu(), labels)
 
-                        # This might change for average pooling in the output!
-                        #_, preds = torch.max(outputs, 1)
-                        print("Outputs: {}, labels: {}".format(outputs.shape, labels.shape))
-                        loss = criterion(outputs.cpu(), labels)
+                    if phase == 'train':
+                        loss.backward()
+                        optimizer.step()
 
-                        if phase == 'train':
-                            loss.backward()
-                            optimizer.step()
-
-                        running_loss += loss.item()
-                        _, preds = torch.max(outputs.cpu(), 1)
-                        running_corrects += torch.sum(preds==labels.data)
+                    running_loss += loss.item()
+                    _, preds = torch.max(outputs.cpu(), 1)
+                    running_corrects += torch.sum(preds==labels.data)
 
             epoch_loss = running_loss/len(dl_dict[phase].dataset)
             epoch_acc = running_corrects.double()/len(dl_dict[phase].dataset)
@@ -655,7 +622,7 @@ def main(args):
             'num_classes': args.num_classes,
             'feature_extract': args.feature_extract,
             'use_pretrained': not args.use_default_init,
-            'buffer_sz': args.fusion_buffer_sz,
+            'buffer_sz': args.winlen,
             'num_glue': args.fusion_glue_sz
             }
 
@@ -699,8 +666,8 @@ if __name__=='__main__':
     parser.add_argument('num_classes', type=int, help='number of output classes for the model')
     parser.add_argument('device_id', type=int, help='the GPU device on which to run')
     parser.add_argument('num_epochs', type=int, help='the number of epochs to train for')
-    parser.add_argument('winlen', type=int, help='the number of frames per window')
-    parser.add_argument('fusion_buffer_sz', type=int, help='buffer depth in the fusion model')
+    parser.add_argument('winlen', type=int, help='the number of frames per window (also the model\'s buffer memory)')
+    #parser.add_argument('fusion_buffer_sz', type=int, help='buffer depth in the fusion model')
     parser.add_argument('fusion_glue_sz', type=int, help='resnet output size in the fusion model')
 
     parser.add_argument('--wingap', '-w', type=int, help='the difference between window starts [default: same as winlen]')
