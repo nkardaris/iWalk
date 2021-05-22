@@ -200,7 +200,7 @@ class FusionModel(torch.nn.Module):
         """
         super(FusionModel, self).__init__()
 
-        self.cores = model_cores
+        self.cores = nn.ModuleList(model_cores)
         self.glue_sz = self.cores[0].fc.out_features*buffer_sz
         self.glue = nn.Linear(self.glue_sz, num_classes)
         self.num_classes = num_classes
@@ -260,13 +260,13 @@ class FusionModel(torch.nn.Module):
         for core, vol in zip(self.cores, data_in):
             feat_vecs.append(core(vol))
 
-        print('Feature vectors: {} x {}'.format(len(feat_vecs), feat_vecs[0].shape))
+        #print('Feature vectors: {} x {}'.format(len(feat_vecs), feat_vecs[0].shape))
         
         feat_tens = torch.cat(feat_vecs, dim=1)
-        print('Feature tensor: {}'.format(feat_tens.shape))
+        #print('Feature tensor: {}'.format(feat_tens.shape))
 
         guess = self.glue(feat_tens)
-        print('Guess: {}'.format(guess.shape))
+        #print('Guess: {}'.format(guess.shape))
 
         preds = self.lsm(guess)
         return preds
@@ -456,23 +456,26 @@ def debug_zone(ds_dict, split_info, device, model, optimizer):
     # this means that the fusion cores are working fine
     # SO WHY IS THE FUSION MODEL NOT WORKING?!?!?!?!?!
 
-    with torch.autograd.set_detect_anomaly(True):
-        for i in tqdm.tqdm(range(10)):
-            #preds = model(batch['frames'].to(device))
-            #res = torch.max(preds, dim=1)
-            #print('Network results: {}'.format(res))
-            #print('Groundtruth labels: {}'.format(batch['label']))
-            optimizer.zero_grad()
+    
+    for batch in tqdm.tqdm(dbg_dl):
 
-            dump = model([b.to(device) for b in batch['frames']])
-            loss = torch.nn.MSELoss()
-            tar = torch.rand(dump.shape, requires_grad=True)
+        optimizer.zero_grad()
+        with torch.set_grad_enabled(True):
+            with torch.autograd.set_detect_anomaly(True):
+                #preds = model(batch['frames'].to(device))
+                #res = torch.max(preds, dim=1)
+                #print('Network results: {}'.format(res))
+                #print('Groundtruth labels: {}'.format(batch['label']))
 
-            print('Model dump / random target:\n{}\n\n{}'.format(dump, tar))
+                dump = model([b.to(device) for b in batch['frames']])
+                loss = torch.nn.MSELoss()
+                tar = torch.rand(dump.shape, requires_grad=True)
 
-            br = loss(dump.detach().cpu(), tar)
-            br.backward()
-            optimizer.step()
+                #print('Model dump / random target:\n{}\n\n{}'.format(dump, tar))
+
+                br = loss(dump.detach().cpu(), tar)
+                br.backward()
+                optimizer.step()
 
 
 #    #with torch.no_grad():       # CUDA OOM without this... why?
@@ -563,7 +566,9 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             train_params['winlen'], train_params['wingap'], data_transforms[mode]) \
             for mode in ['train', 'test']}
 
-    #debug_zone(ds_dict, split_info, device, model, optimizer)
+    print(model)
+    debug_zone(ds_dict, split_info, device, model, optimizer)
+
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
         print('Fix the sampler logic for windows!!!')
@@ -606,30 +611,37 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
                         # we need to *NOT* do index selections in .forward() calls
                         # so we split everything up here instead
-                        frame_list = []
+                        frame_list = [b.to(device) for b in batch['frames']]
+                        print('Frame list length: {}'.format(len(frame_list)))
+                        print('Frame shape: {}'.format(frame_list[0].shape))
 
                         # frames is a 5D Tensor
                         # batch_sz * window_len * <img_dims>
                         # we want to feed batch_sz * <img_dims> volumes to each Fusion.core
-                        for i in range(frames.shape[1]):    # loop over batches
-                            idx = torch.tensor([i])
-                            sel_raw = torch.index_select(frames, 1, idx)
-                            sel = sel_raw.squeeze(dim=1) # kill batch dimension
-                            frame_list.append(sel.to(device))
+                        #for i in range(frames.shape[1]):    # loop over batches
+                            #idx = torch.tensor([i])
+                            #sel_raw = torch.index_select(frames, 1, idx)
+                            #sel = sel_raw.squeeze(dim=1) # kill batch dimension
+                            #frame_list.append(sel.to(device))
 
                         outputs = model(frame_list)
 
                         # This might change for average pooling in the output!
                         #_, preds = torch.max(outputs, 1)
                         #print("Outputs: {}, labels: {}".format(outputs.shape, labels.shape))
-                        loss = criterion(outputs.cpu(), nn.functional.one_hot(labels, 6).float())
+
+                        ## just checking...
+                        print('Outputs / labels:\n{}\n\n{}'.format(outputs, labels))
+                        loss = criterion(outputs.detach().cpu(), labels)
+                        #tar = torch.rand(outputs.shape, requires_grad=True)
+                        #loss = criterion(outputs.detach().cpu(), tar)
 
                         if phase == 'train':
                             loss.backward()
                             optimizer.step()
 
                         running_loss += loss.item()
-                        _, preds = torch.max(outputs.cpu(), 1)
+                        _, preds = torch.max(outputs.detach().cpu(), 1)
                         running_corrects += torch.sum(preds==labels.data)
 
             epoch_loss = running_loss/len(dl_dict[phase].dataset)
@@ -697,7 +709,7 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
 
     # Setup the loss function
-    criterion = nn.MSELoss() #CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss()
 
     return device, model_ft, input_size, optimizer_ft, criterion
 
