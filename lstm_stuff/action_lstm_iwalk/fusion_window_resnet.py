@@ -193,23 +193,52 @@ class FusionModel(torch.nn.Module):
     """
     Model that concatenates and then fuses feature vectors over a rolling window.
     """
-    def __init__(self, model_core, buffer_sz, num_classes):
+    def __init__(self, model_cores, buffer_sz, num_classes):
         """
         Given a core model to, run it on sequential frames, storing a buffer of results
         for efficiency, and glue the results together via an FC output layer.
         """
         super(FusionModel, self).__init__()
 
-        self.core = model_core
-        self.glue_sz = self.core.fc.out_features*buffer_sz
+        self.cores = model_cores
+        self.glue_sz = self.cores[0].fc.out_features*buffer_sz
         self.glue = nn.Linear(self.glue_sz, num_classes)
         self.num_classes = num_classes
         self.lsm = nn.LogSoftmax(dim=0)     # TODO is the dimension correct?
 
         torch.nn.init.normal_(self.glue.weight)    # this initialization is a bit dumb
 
+    def get_cur_device(self):
+        return next(self.parameters()).device
+    
+    def to(self, *args, **kwargs):
+        self = super().to(*args, **kwargs) 
+        for i in range(len(self.cores)):
+            self.cores[i] = self.cores[i].to(*args, **kwargs) 
+        return self
+
     def forward(self, data_in):
         """
+        NEWER PLAN:
+        CUDA betrays us again... This time it's nothing to do with grads or memory,
+        just autograd refusing to work with any kind of volume indexing on the data.
+        So, we solve this by isolating data even further. This time, data_in is
+        in fact a list of batch_sz * <img_dims> Tensors, with a len() of buffer_sz.
+        Each core module will extract feature vectors for a single volume, which
+        corresponds to a core for each time instance of the buffer window. Thus,
+        the output is a list of len() buffer_sz of batch_sz * feat_dim Tensors.
+        So we just stack them to get a single batch_sz * (buffer_sz x feat_dim)
+        Tensor.
+        ------------
+        NEW PLAN:
+        On account of some unidentified CUDA runtime error, the process has
+        now changed to be the following:
+            1. Instantiate buffer_sz copies of the core model (e.g. ResNet180)
+            2. Input data is still 5D, but now it is split into separate pathways
+                so that the grads don't crossover (hopefully that fixes the error)
+            3. No squashing/reshaping needed, just a splitting of the tensors
+        ------------
+        OLD PLAN:
         Input data is 5-dimensional:
             batch_sz * window_sz * img_channels * img_H * img_W
         We first squash the first two dimensions together to create a volume of dims:
@@ -224,16 +253,61 @@ class FusionModel(torch.nn.Module):
             4. finally get the clean output via the exit layer (e.g. logsoftmax)
         
         """
-        data_rb = data_in.view((data_in.shape[0]*data_in.shape[1], *data_in.shape[2:]))
-        #print('Forward data IN: {}\n{}'.format(data_in.shape, data_in))
-        fvr = self.core(data_rb)
-        #print('Feature vectors raw: {}\n{}'.format(x.shape, x))
-        fv = fvr.view((data_in.shape[0], self.glue_sz))  # this is line is also a sanity check
-        #print('Feature vectors: {}\n{}'.format(feature_vec.shape, feature_vec))
-        gl = self.glue(fv)
-        #print('Raw outputs: {}\n{}'.format(x.shape, x))
-        ret = self.lsm(gl)
-        return ret
+        ### NEWER PLAN CODE
+
+        # compute the feature vectors
+        feat_vecs = []
+        for core, vol in zip(self.cores, data_in):
+            feat_vecs.append(core(vol))
+
+        print('Feature vectors: {} x {}'.format(len(feat_vecs), feat_vecs[0].shape))
+        
+        feat_tens = torch.cat(feat_vecs, dim=1)
+        print('Feature tensor: {}'.format(feat_tens.shape))
+
+        guess = self.glue(feat_tens)
+        print('Guess: {}'.format(guess.shape))
+
+        preds = self.lsm(guess)
+        return preds
+
+#        ### NEW PLAN CODE
+#        
+#        # compute the feature vectors
+#        feat_vecs = []
+#        for core, bidx in zip(self.cores, range(data_in.shape[1])):
+#            #data_slice = data_in[:,bidx,...]    # this apparently doesn't work due to CUDA...
+#            # use this instead
+#            bindex = torch.autograd.Variable(torch.tensor([bidx]).to(self.get_cur_device()))
+#            data_slice = torch.index_select(data_in, 1, bindex).squeeze(dim=1)  # squeeze() kills the window dimension
+#
+#            feat_vec = core(data_slice.to(self.get_cur_device()))
+#            feat_vecs.append(feat_vec)
+#
+#        print('Feature vectors: {} x {}'.format(len(feat_vecs), feat_vecs[0].shape))
+#
+#        # concatenate them
+#        # each feat_vecs entry contains a batch_sz * fc.out_features Tensor
+#        feat_tens = torch.cat(feat_vecs, dim=1)     # result: batch_sz * (fc.out_features x window_sz)
+#        print('Feature tensor: {}'.format(feat_tens.shape))
+#
+#        guess = self.glue(feat_tens)
+#        print('Guess: {}'.format(guess.shape))
+#
+#        preds = self.lsm(guess)
+#        return preds
+
+        ### OLD PLAN CODE
+#        data_rb = data_in.view((data_in.shape[0]*data_in.shape[1], *data_in.shape[2:]))
+#        #print('Forward data IN: {}\n{}'.format(data_in.shape, data_in))
+#        fvr = self.core(data_rb)
+#        #print('Feature vectors raw: {}\n{}'.format(x.shape, x))
+#        fv = fvr.view((data_in.shape[0], self.glue_sz))  # this is line is also a sanity check
+#        #print('Feature vectors: {}\n{}'.format(feature_vec.shape, feature_vec))
+#        gl = self.glue(fv)
+#        #print('Raw outputs: {}\n{}'.format(x.shape, x))
+#        ret = self.lsm(gl)
+#        return ret
 
 
 # Functions
@@ -261,15 +335,17 @@ def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pr
     Set up the fusion model, with a ResNet18 core modified to give a feature vector output,
     concatenated over a frame window to feed into the fusion layers of a fusion model.
     """
-    model_core = models.resnet18(pretrained=use_pretrained)
-    set_parameter_requires_grad(model_core, feature_extract)
-    model_core.eval()
-    model_core.apply(deactivate_batchnorm)
-    num_ftrs = model_core.fc.in_features
-    model_core.fc = nn.Linear(num_ftrs, num_glue)
+    model_cores = []
+    for i in range(buffer_sz):
+        model_cores.append(models.resnet18(pretrained=use_pretrained))
+        set_parameter_requires_grad(model_cores[-1], feature_extract)
+        #model_cores[-1].eval()
+        #model_cores[-1].apply(deactivate_batchnorm)
+        num_ftrs = model_cores[-1].fc.in_features
+        model_cores[-1].fc = nn.Linear(num_ftrs, num_glue)
     input_size = 224
 
-    model_fus = FusionModel(model_core, buffer_sz, num_classes)
+    model_fus = FusionModel(model_cores, buffer_sz, num_classes)
 
     return model_fus, input_size
 
@@ -370,14 +446,33 @@ def debug_zone(ds_dict, split_info, device, model, optimizer):
     print('Batch frames shape: {}'.format(batch['frames'].shape))
     print('Batch labels shape: {}'.format(batch['label'].shape))
 
-    model.eval()
+    model.train()
 
     #with torch.no_grad():
-    for i in tqdm.tqdm(range(10000)):
-        preds = model(batch['frames'].to(device))
-        res = torch.max(preds, dim=1)
-        print('Network results: {}'.format(res))
-        print('Groundtruth labels: {}'.format(batch['label']))
+
+
+    ### TODO this is what's happening:
+    # the following block runs with no errors
+    # this means that the fusion cores are working fine
+    # SO WHY IS THE FUSION MODEL NOT WORKING?!?!?!?!?!
+
+    with torch.autograd.set_detect_anomaly(True):
+        for i in tqdm.tqdm(range(10)):
+            #preds = model(batch['frames'].to(device))
+            #res = torch.max(preds, dim=1)
+            #print('Network results: {}'.format(res))
+            #print('Groundtruth labels: {}'.format(batch['label']))
+            optimizer.zero_grad()
+
+            dump = model([b.to(device) for b in batch['frames']])
+            loss = torch.nn.MSELoss()
+            tar = torch.rand(dump.shape, requires_grad=True)
+
+            print('Model dump / random target:\n{}\n\n{}'.format(dump, tar))
+
+            br = loss(dump.detach().cpu(), tar)
+            br.backward()
+            optimizer.step()
 
 
 #    #with torch.no_grad():       # CUDA OOM without this... why?
@@ -507,20 +602,35 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                 optimizer.zero_grad()
 
                 with torch.set_grad_enabled(phase=='train'):
-                    outputs = model(frames.to(device))   # internally updates buffer
+                    with torch.autograd.set_detect_anomaly(True):
 
-                    # This might change for average pooling in the output!
-                    #_, preds = torch.max(outputs, 1)
-                    #print("Outputs: {}, labels: {}".format(outputs.shape, labels.shape))
-                    loss = criterion(outputs.cpu(), labels)
+                        # we need to *NOT* do index selections in .forward() calls
+                        # so we split everything up here instead
+                        frame_list = []
 
-                    if phase == 'train':
-                        loss.backward()
-                        optimizer.step()
+                        # frames is a 5D Tensor
+                        # batch_sz * window_len * <img_dims>
+                        # we want to feed batch_sz * <img_dims> volumes to each Fusion.core
+                        for i in range(frames.shape[1]):    # loop over batches
+                            idx = torch.tensor([i])
+                            sel_raw = torch.index_select(frames, 1, idx)
+                            sel = sel_raw.squeeze(dim=1) # kill batch dimension
+                            frame_list.append(sel.to(device))
 
-                    running_loss += loss.item()
-                    _, preds = torch.max(outputs.cpu(), 1)
-                    running_corrects += torch.sum(preds==labels.data)
+                        outputs = model(frame_list)
+
+                        # This might change for average pooling in the output!
+                        #_, preds = torch.max(outputs, 1)
+                        #print("Outputs: {}, labels: {}".format(outputs.shape, labels.shape))
+                        loss = criterion(outputs.cpu(), nn.functional.one_hot(labels, 6).float())
+
+                        if phase == 'train':
+                            loss.backward()
+                            optimizer.step()
+
+                        running_loss += loss.item()
+                        _, preds = torch.max(outputs.cpu(), 1)
+                        running_corrects += torch.sum(preds==labels.data)
 
             epoch_loss = running_loss/len(dl_dict[phase].dataset)
             epoch_acc = running_corrects.double()/len(dl_dict[phase].dataset)
@@ -587,7 +697,7 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
 
     # Setup the loss function
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.MSELoss() #CrossEntropyLoss()
 
     return device, model_ft, input_size, optimizer_ft, criterion
 
