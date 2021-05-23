@@ -200,8 +200,10 @@ class FusionModel(torch.nn.Module):
         """
         super(FusionModel, self).__init__()
 
-        self.cores = nn.ModuleList(model_cores)
-        self.glue_sz = self.cores[0].fc.out_features*buffer_sz
+        #self.cores = nn.ModuleList(model_cores)
+        self.core = model_cores
+        #self.glue_sz = self.cores[0].fc.out_features*buffer_sz
+        self.glue_sz = self.core.fc.out_features*buffer_sz
         self.glue = nn.Linear(self.glue_sz, num_classes)
         self.num_classes = num_classes
         self.lsm = nn.LogSoftmax(dim=0)     # TODO is the dimension correct?
@@ -213,8 +215,9 @@ class FusionModel(torch.nn.Module):
     
     def to(self, *args, **kwargs):
         self = super().to(*args, **kwargs) 
-        for i in range(len(self.cores)):
-            self.cores[i] = self.cores[i].to(*args, **kwargs) 
+        self.core.to(*args, **kwargs)
+        #for i in range(len(self.cores)):
+        #    self.cores[i] = self.cores[i].to(*args, **kwargs) 
         return self
 
     def forward(self, data_in):
@@ -253,6 +256,23 @@ class FusionModel(torch.nn.Module):
             4. finally get the clean output via the exit layer (e.g. logsoftmax)
         
         """
+        ### NEWEST PLAN CODE
+
+        feat_vecs = []
+        for vol in data_in:
+            feat_vecs.append(self.core(vol))
+
+        print('Feature vectors: {} x {}'.format(len(feat_vecs), feat_vecs[0].shape))
+        feat_tens = torch.cat(feat_vecs, dim=1)
+        print('Feature tensor: {}'.format(feat_tens.shape))
+        print('Glue: {} -> {}'.format(self.glue.in_features, self.glue.out_features))
+
+        guess = self.glue(feat_tens)
+        print('Guess: {}'.format(guess.shape))
+
+        preds = self.lsm(guess)
+        return preds
+
         ### NEWER PLAN CODE
 
         # compute the feature vectors
@@ -345,7 +365,7 @@ def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pr
         model_cores[-1].fc = nn.Linear(num_ftrs, num_glue)
     input_size = 224
 
-    model_fus = FusionModel(model_cores, buffer_sz, num_classes)
+    model_fus = FusionModel(model_cores[0], buffer_sz, num_classes)
 
     return model_fus, input_size
 
@@ -436,7 +456,7 @@ def debug_zone(ds_dict, split_info, device, model, optimizer):
         print(s['frames'].shape)
         break
 
-    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=2, shuffle=True, num_workers=4) 
+    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=7, shuffle=True, num_workers=4) 
  
     batch = []
     for b in dbg_dl:
@@ -467,15 +487,27 @@ def debug_zone(ds_dict, split_info, device, model, optimizer):
                 #print('Network results: {}'.format(res))
                 #print('Groundtruth labels: {}'.format(batch['label']))
 
-                dump = model([b.to(device) for b in batch['frames']])
+                batch_list = []
+                for i in range(batch['frames'].shape[1]):
+                    idx = torch.tensor([i])
+                    sel_raw = torch.index_select(batch['frames'], 1, idx)
+                    sel = sel_raw.squeeze(dim=1)    # kill time dimension
+                    batch_list.append(sel.to(device))
+
+                dump = model(batch_list)
+                print('FWD - Done')
                 loss = torch.nn.MSELoss()
                 tar = torch.rand(dump.shape, requires_grad=True)
 
                 #print('Model dump / random target:\n{}\n\n{}'.format(dump, tar))
 
                 br = loss(dump.detach().cpu(), tar)
-                br.backward()
+                print('LOSS - Done')
+                br.backward() 
+                print('BWD - Done')
                 optimizer.step()
+                print('OPT - Done')
+
 
 
 #    #with torch.no_grad():       # CUDA OOM without this... why?
@@ -567,7 +599,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             for mode in ['train', 'test']}
 
     print(model)
-    debug_zone(ds_dict, split_info, device, model, optimizer)
+    #debug_zone(ds_dict, split_info, device, model, optimizer)
 
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
@@ -611,7 +643,14 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
                         # we need to *NOT* do index selections in .forward() calls
                         # so we split everything up here instead
-                        frame_list = [b.to(device) for b in batch['frames']]
+                        frame_list = []
+                        for i in range(batch['frames'].shape[1]):
+                            idx = torch.tensor([i])
+                            sel_raw = torch.index_select(batch['frames'], 1, idx)
+                            sel = sel_raw.squeeze(dim=1)    # kill time dimension
+                            frame_list.append(sel.to(device))
+
+
                         print('Frame list length: {}'.format(len(frame_list)))
                         print('Frame shape: {}'.format(frame_list[0].shape))
 
@@ -632,7 +671,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
                         ## just checking...
                         print('Outputs / labels:\n{}\n\n{}'.format(outputs, labels))
-                        loss = criterion(outputs.detach().cpu(), labels)
+                        loss = criterion(outputs.cpu(), labels)
                         #tar = torch.rand(outputs.shape, requires_grad=True)
                         #loss = criterion(outputs.detach().cpu(), tar)
 
