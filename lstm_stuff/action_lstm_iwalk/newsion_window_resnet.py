@@ -24,6 +24,7 @@ from pytorch_memlab import MemReporter
 
 # local import
 import tools
+import ghostnet
 
 print("--- VERIFYING INSTALLATION ---")
 print("PyTorch Version: ",torch.__version__)
@@ -206,7 +207,7 @@ class FusionModel(torch.nn.Module):
         self.glue_sz = self.core.fc.out_features*buffer_sz
         self.glue = nn.Linear(self.glue_sz, num_classes)
         self.num_classes = num_classes
-        self.lsm = nn.LogSoftmax(dim=0)     # TODO is the dimension correct?
+        #self.lsm = nn.LogSoftmax(dim=0)     # TODO is the dimension correct?
 
         torch.nn.init.normal_(self.glue.weight)    # this initialization is a bit dumb
 
@@ -270,8 +271,8 @@ class FusionModel(torch.nn.Module):
         guess = self.glue(feat_tens)
         print('Guess: {}'.format(guess.shape))
 
-        preds = self.lsm(guess)
-        return preds
+        #preds = self.lsm(guess)
+        return guess #preds
 
         ### NEWER PLAN CODE
 
@@ -355,17 +356,32 @@ def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pr
     Set up the fusion model, with a ResNet18 core modified to give a feature vector output,
     concatenated over a frame window to feed into the fusion layers of a fusion model.
     """
+    print('Setting up core model with:\n{} outputs and feature extraction {}' \
+            .format(num_glue, 'enabled' if feature_extract else 'disabled'))
+
     model_cores = []
     for i in range(buffer_sz):
         model_cores.append(models.resnet18(pretrained=use_pretrained))
-        set_parameter_requires_grad(model_cores[-1], feature_extract)
+        set_parameter_requires_grad(model_cores[i], feature_extract)
         #model_cores[-1].eval()
         #model_cores[-1].apply(deactivate_batchnorm)
-        num_ftrs = model_cores[-1].fc.in_features
-        model_cores[-1].fc = nn.Linear(num_ftrs, num_glue)
+        num_ftrs = model_cores[i].fc.in_features
+        model_cores[i].fc = nn.Linear(num_ftrs, num_glue)
     input_size = 224
 
     model_fus = FusionModel(model_cores[0], buffer_sz, num_classes)
+
+
+    #bsd = copy.deepcopy(model_cores[0].state_dict())
+    #bnk = [k for k in bsd.keys() if 'bn' in k)]
+    #for k in bnk:
+    #    del bsd[k]
+
+    #gn = ghostnet.ghostnet18()
+    #gn.fc = nn.Linear(num_ftrs, num_glue)
+    #gn.load_state_dict(bsd)
+    #print(gn)
+    #raise Exception
 
     return model_fus, input_size
 
@@ -385,6 +401,8 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
         num_ftrs = model_ft.fc.in_features
         model_ft.fc = nn.Linear(num_ftrs, num_classes)
         input_size = 224
+
+        
 
     elif model_name == "alexnet":
         """ Alexnet
@@ -654,7 +672,15 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                         print('Frame list length: {}'.format(len(frame_list)))
                         print('Frame shape: {}'.format(frame_list[0].shape))
 
+                        if torch.any(frames.isnan()):
+                            print('Found NaN in frame_list!!!')
+                            raise ValueError
+
                         outputs = model(frame_list)
+
+                        if torch.any(outputs.isnan()):
+                            print('Found NaN in outputs!!!')
+                            raise ValueError
 
                         # This might change for average pooling in the output!
                         #_, preds = torch.max(outputs, 1)
@@ -662,12 +688,12 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
                         ## just checking...
                         print('Outputs / labels:\n{}\n\n{}'.format(outputs, labels))
-                        outs = outputs.detach().cpu()
+                        outs = outputs.cpu()
                         #print('Output shape and dtype: {}, {}'.format(outs.shape, outs.dtype))
-                        #lab = labels.long()
+                        lab = labels.long()
                         #print('Label shape and dtype: {}, {}'.format(lab.shape, lab.dtype))
-                        lab = torch.nn.functional.one_hot(labels.long(), outs.shape[1]).float()
-                        lab.requires_grad=True
+                        #lab = torch.nn.functional.one_hot(labels.long(), outs.shape[1]).float()
+                        #lab.requires_grad=True
                         loss = criterion(outs, lab)
                         #tar = torch.rand(outputs.shape, requires_grad=True)
                         #loss = criterion(outputs.detach().cpu(), tar)
@@ -746,7 +772,7 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
 
     # Setup the loss function
-    criterion = nn.MSELoss() #NLLLoss() #CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss()
 
     return device, model_ft, input_size, optimizer_ft, criterion
 
@@ -830,7 +856,7 @@ if __name__=='__main__':
     parser.add_argument('fusion_glue_sz', type=int, help='resnet output size in the fusion model')
 
     parser.add_argument('--wingap', '-w', type=int, help='the difference between window starts [default: same as winlen]')
-    parser.add_argument('--feature_extract', '-e', action='store_true', help='set this switch to fine-tune all layers')
+    parser.add_argument('--feature_extract', '-e', action='store_false', help='set this switch to fine-tune all layers')
     parser.add_argument('--use_default_init', '-u', action='store_true', help='set to use default weight inits instead of the pretrained model')
     parser.add_argument('--no_sampler_balancing', '-n', action='store_true', help='disable weighted sampling')
     parser.add_argument('--output_path', '-o', help='optional destination directory path for the model and accuracy log')
@@ -839,7 +865,7 @@ if __name__=='__main__':
     parser.add_argument('--learning_rate', '-l', type=float, default=1e-3, help='initial learning rate [default: 0.001]')
     parser.add_argument('--momentum', '-m', type=float, default=0.9, help='the momentum parameter for SGD [default: 0.9]')
 
-    parser.set_defaults(feature_extract=False, use_default_init=False, no_sampler_balancing=False)
+    parser.set_defaults(feature_extract=True, use_default_init=False, no_sampler_balancing=False)
 
     args = parser.parse_args()
 
