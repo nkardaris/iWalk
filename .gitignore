@@ -111,3 +111,4 @@ lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_co
 **/*.swp
 **/*.csv
 **/*.pkl
+lstm_stuff/action_lstm_iwalk/resnet/
