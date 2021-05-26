@@ -72,6 +72,7 @@ class WindowDataset(torch.utils.data.Dataset):
         for n, i in enumerate(self.clip_ids):
             clip = self.params['clips'][i]
             clip_len = int(clip['endFrame'] - clip['startFrame'] + 1 - (self.winlen - self.wingap)) // self.wingap
+            self.params['clips'][i]['num_samps'] = clip_len
             if clip_len == 0:
                 del self.clip_ids[n]
                 continue
@@ -351,14 +352,14 @@ def get_weighted_sampler(split_info, dataset, replacement=True):
     num_cnts = np.zeros(num_labels)
     for idx in dataset.clip_ids:
         c = split_info['clips'][idx]
-        num_cnts[c['class_label']] += c['endFrame']-c['startFrame']+1
+        num_cnts[c['class_label']] += c['num_samps']
     
     weights = 1. / num_cnts
     weights_all = []
     for idx in dataset.clip_ids:
         c = split_info['clips'][idx]
         w = weights[c['class_label']]
-        for i in range(int(c['startFrame']), int(c['endFrame'])+1):
+        for i in range(c['num_samps']):
             weights_all.append(w)
 
     dl_sampler = torch.utils.data.WeightedRandomSampler(weights_all, len(weights_all), replacement=replacement)
@@ -398,9 +399,6 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
-        print('Fix the sampler logic for windows!!!')
-        raise NotImplementedError
-
         dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
         dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
                 batch_size=train_params['batch_size'], \
