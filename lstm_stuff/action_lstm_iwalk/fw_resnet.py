@@ -20,7 +20,7 @@ from skimage import io
 import traceback
 
 # extra import
-#from pytorch_memlab import MemReporter
+from pytorch_memlab import MemReporter
 
 # local import
 import tools
@@ -45,7 +45,7 @@ class WindowDataset(torch.utils.data.Dataset):
     from the iWalk project in rolling windows.
     """
     
-    def __init__(self, split_idx, param_dict, mode, winlen, wingap=None, transform=None):
+    def __init__(self, split_idx, param_dict, mode, winlen, wingap=None, transform=None, rest_fact=0.00):
         """
         Initialize the dataset entry. Should be able to
         load all necessary aspects of all video clips with
@@ -60,17 +60,34 @@ class WindowDataset(torch.utils.data.Dataset):
                 'Dataset got mode: {}, but expected one of {}' \
                 .format(mode, possible_modes)
 
+        if mode == possible_modes[-1]:
+            rest_fact = 0.0
+        assert rest_fact >= 0.0 and rest_fact < 0.5, \
+                'Clip restriction factor should be in [0.0, 0.5], but got {}' \
+                .format(rest_fact)
+
         self.params = param_dict
         self.transform = transform
         self.mode = mode
         self.winlen = winlen
         self.wingap = self.winlen
+        self.rest_fact = rest_fact
         if wingap is not None:
             self.wingap = wingap
         self.clip_ids = self.params['splits'][split_idx][mode+'ing']
         self.clip_lens = []
         for n, i in enumerate(self.clip_ids):
             clip = self.params['clips'][i]
+
+            nframes = clip['endFrame'] - clip['startFrame'] + 1
+            clip_cut = int(nframes * self.rest_fact)
+            assert nframes - 2*clip_cut > 0, \
+                    'Clip frames depleted! Tried removing {}*2 from {}' \
+                    .format(clip_cut, nframes)
+
+            clip['startFrame'] += clip_cut
+            clip['endFrame'] -= clip_cut
+
             clip_len = int(clip['endFrame'] - clip['startFrame'] + 1 - (self.winlen - self.wingap)) // self.wingap
             self.params['clips'][i]['num_samps'] = clip_len
             if clip_len == 0:
@@ -289,12 +306,32 @@ def debug_zone(ds_dict, split_info, device, model, optimizer):
         print(s['frames'].shape)
         break
 
-    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=7, shuffle=True, num_workers=4) 
+    sampler = get_weighted_sampler(split_info, doi)
+    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=25, sampler=sampler, num_workers=4) 
  
     batch = []
-    for b in dbg_dl:
+    lim = 4
+    for i, b in enumerate(dbg_dl):
         batch = b
-        break
+        if i == lim:
+            break
+
+    model = torch.load('resnet/resnet_fw_10_200.pt')
+    model.to(device)
+    model.eval()
+    batch_list = []
+    for i in range(batch['frames'].shape[1]):
+        idx = torch.tensor([i])
+        sel_raw = torch.index_select(batch['frames'], 1, idx)
+        sel = sel_raw.squeeze(dim=1)    # kill time dimension
+        batch_list.append(sel.to(device))
+    outputs = model(batch_list)
+    preds = torch.argmax(outputs.cpu(), dim=1)
+
+    print('Model predictions: {}'.format(preds))
+    print('Expected labels: {}'.format(batch['label']))
+
+    raise Exception
 
     print('Batch frames shape: {}'.format(batch['frames'].shape))
     print('Batch labels shape: {}'.format(batch['label'].shape))
@@ -390,7 +427,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
         ]),
     }
     ds_dict = {mode: WindowDataset(train_params['split_idx'], split_info, mode, \
-            train_params['winlen'], train_params['wingap'], data_transforms[mode]) \
+            train_params['winlen'], train_params['wingap'], data_transforms[mode], train_params['restriction']) \
             for mode in ['train', 'test']}
 
     print(model)
@@ -594,7 +631,8 @@ def main(args):
             'num_epochs': args.num_epochs,
             'winlen': args.winlen,
             'wingap': args.wingap,
-            'use_sampler': not args.no_sampler_balancing
+            'use_sampler': not args.no_sampler_balancing,
+            'restriction': args.restriction
             }
 
     split_info = {}
@@ -636,6 +674,7 @@ if __name__=='__main__':
     parser.add_argument('--batch_size', '-b', type=int, default=128, help='set the batch size [default: 128]')
     parser.add_argument('--learning_rate', '-l', type=float, default=1e-3, help='initial learning rate [default: 0.001]')
     parser.add_argument('--momentum', '-m', type=float, default=0.9, help='the momentum parameter for SGD [default: 0.9]')
+    parser.add_argument('--restriction', '-r', type=float, default=0.0, help='ratio of frames to trim from clips\' start and finish [default: 0.0]')
 
     parser.set_defaults(feature_extract=True, use_default_init=False, no_sampler_balancing=False)
 

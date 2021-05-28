@@ -309,12 +309,31 @@ def debug_zone(ds_dict, split_info, device, model, optimizer):
         print(s['frames'].shape)
         break
 
-    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=7, shuffle=True, num_workers=4) 
+    sampler = get_weighted_sampler(split_info, doi)
+    dbg_dl = torch.utils.data.DataLoader(doi, batch_size=25, sampler=sampler, num_workers=4) 
  
     batch = []
-    for b in dbg_dl:
+    lim = 4
+    for i, b in enumerate(dbg_dl):
         batch = b
-        break
+        if i == lim:
+            break
+
+    model = torch.load('resnet/resnet_foc_10_2000.pt')
+    model.to(device)
+    model.eval()
+
+    bs = batch['frames'].shape
+    bs_new = (bs[0], -1, *bs[3:])
+    frames = batch['frames'].view(bs_new).to(device)    # 4D volume
+
+    outputs = model(frames)
+    preds = torch.argmax(outputs.cpu(), dim=1)
+
+    print('Model outputs: {}'.format(preds))
+    print('Expected labels: {}'.format(batch['label']))
+
+    raise Exception
 
     print('Batch frames shape: {}'.format(batch['frames'].shape))
     print('Batch labels shape: {}'.format(batch['label'].shape))
@@ -413,7 +432,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
     print(model)
     # Interrupts execution flow - *ONLY* enable for debugging
-    #debug_zone(ds_dict, split_info, device, model, optimizer)
+    debug_zone(ds_dict, split_info, device, model, optimizer)
 
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
