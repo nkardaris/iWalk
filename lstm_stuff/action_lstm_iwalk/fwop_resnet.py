@@ -12,6 +12,7 @@ from torchvision import datasets, models, transforms
 import matplotlib.pyplot as plt
 import time
 import os
+#import multiprocessing as mp
 import copy
 import tqdm
 import pickle
@@ -119,9 +120,8 @@ class WindowDataset(torch.utils.data.Dataset):
         """
         Figure out where the pose data are stored.
         """
-        new_path = self.params['raw_csv_path']
         for c in self.params['clips']:
-            _, fname = os.path.splitext(c['rosbag'])
+            fname = os.path.split(c['rosbag'])[-1]
             c['rosbag'] = os.path.join(self.params['new_csv_root'], fname)
 
 
@@ -148,7 +148,7 @@ class WindowDataset(torch.utils.data.Dataset):
         last_file = None
         data = None
         slices = [slice(i*3, i*3+2) for i in idcs]
-        for n, clid in enumerate(self.clids):
+        for n, clid in enumerate(self.clip_ids):
             c = self.params['clips'][clid]
             feat_file = c['rosbag']
             if feat_file != last_file:
@@ -168,14 +168,14 @@ class WindowDataset(torch.utils.data.Dataset):
             nan_rate = nan_cnt / doi.shape[0]
             if nan_rate > cutoff_rate:
                 c['features'] = None
-                del self.clids[n]
+                del self.clip_ids[n]
                 continue
 
             if nan_cnt > 0:
                 doi = self.interpolate_missing(doi)
                 if not doi:
                     c['features'] = None
-                    del self.clids[n]
+                    del self.clip_ids[n]
                     continue   
 
             anchor = data[beg:end, slices[0]].reshape(doi.shape[0], 1, 2)
@@ -206,22 +206,27 @@ class WindowDataset(torch.utils.data.Dataset):
         return None
 
 
-    def update_cloner(self, data_volume, idcs=[0,4,7]):
+    def update_cloner(self, cutoff_rate=0.9, idcs=[0,4,7]):
         """
         Find an entry that has no NaNs as a starting point, then keep updating
         entries forward through time, overwriting NaNs whenever they are found.
         """
+        zoh_cnt = 0
+        fail_cnts = [0, 0]
+        total = len(self.clip_ids)
+
         last_file = None
         data = None
         slices = [slice(i*3, i*3+2) for i in idcs]
-        for n, clid in enumerate(self.clids):
-            print("Filling in clip {}", clid)
+        for n, clid in enumerate(self.clip_ids):
+            print("Filling in clip {}".format(clid))
 
             c = self.params['clips'][clid]
             feat_file = c['rosbag']
             if feat_file != last_file:
                 print("Data is being imported from: {}".format(feat_file))
                 data = tools.import_data(feat_file)
+                last_file = feat_file
 
             # TODO figure out how to select (and possibly normalize) appropriate data
             beg = int(c['startFrame'])
@@ -229,29 +234,42 @@ class WindowDataset(torch.utils.data.Dataset):
 
             # data shape is: num_frames * detection_dimension
             # we want: num_frames * num_feats * feature_dimension
-            doi = data[beg:end, slices]
+            doi = np.concatenate([data[beg:end, s] for s in slices], axis=1)
             doi = doi.reshape((doi.shape[0], len(slices), 2))
 
             ground = 0
-            while (np.isnan(doi[ground, :]).any()):
+            esc_flag = False
+            while (np.isnan(doi[ground,...]).any()):
                 ground += 1
                 # if we ran out of data for this clip, drop it
                 if ground == doi.shape[0]:
+                    print("FAIL TYPE 1")
+                    fail_cnts[0] += 1
                     c['features'] = None
-                    del self.clids[n]
-                    continue
+                    del self.clip_ids[n]
+                    del self.clip_lens[n]
+                    esc_flag = True
+                    break
+
+            if esc_flag:
+                continue
 
             new_len = doi.shape[0] - ground + 1
 
             # check NaN entries
-            nan_cnt = np.sum(np.isnan(doi[f]).any() for f in range(ground, ground+new_len))
+            nan_cnt = np.sum(np.isnan(doi[f]).any() for f in range(ground, ground+new_len-1))
             nan_rate = (nan_cnt+ground) / doi.shape[0]  # skipped entries had NaNs too!
             if nan_rate > cutoff_rate:
+                print("FAIL TYPE 2")
+                fail_cnts[1] += 1
                 c['features'] = None
-                del self.clids[n]
+                del self.clip_ids[n]
+                del self.clip_lens[n]
                 continue
 
             if nan_cnt > 0:
+                print("Applying ZOH...")
+                zoh_cnt += 1
                 self.clone_missing(doi, ground)
 
             anchor = doi[ground,...]
@@ -262,6 +280,10 @@ class WindowDataset(torch.utils.data.Dataset):
             #dists = np.linalg.norm(doi)
             c['features'] = doi
             c['startFrame'] = ground
+            self.clip_lens[n] = int(c['endFrame'] - c['startFrame'] + 1)
+
+        print("Done with features, stats are: ZOH {}, FAIL1 {}, FAIL2 {}, TOTAL {}" \
+                .format(zoh_cnt, fail_cnts[0], fail_cnts[1], total))
 
 
     def clone_missing(self, clip_data, ground):
@@ -759,47 +781,54 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
     # Detect if we have a GPU available
     device = torch.device("cuda:{}".format(device_id) if torch.cuda.is_available() else "cpu")
 
+
+    ## DEBUGGING ##
+    model_ft = None
+    input_size = 224
+    optimizer_ft = None
+    criterion = None
+
     # Initialize the fine-tuning model for this run
-    model_ft, input_size = setup_fusion_model(
-            model_params['num_glue'],
-            model_params['buffer_sz'],
-            model_params['num_classes'],
-            model_params['feature_extract'],
-            model_params['use_pretrained']
-            )
+    #model_ft, input_size = setup_fusion_model(
+    #        model_params['num_glue'],
+    #        model_params['buffer_sz'],
+    #        model_params['num_classes'],
+    #        model_params['feature_extract'],
+    #        model_params['use_pretrained']
+    #        )
 
-    # Print the model we just instantiated
-    if verbose:
-        print(model_ft)
+    ## Print the model we just instantiated
+    #if verbose:
+    #    print(model_ft)
 
-    # Send the model to GPU
-    model_ft = model_ft.to(device)
-
-    # Gather the parameters to be optimized/updated in this run. If we are
-    #  finetuning we will be updating all parameters. However, if we are
-    #  doing feature extract method, we will only update the parameters
-    #  that we have just initialized, i.e. the parameters with requires_grad
-    #  is True.
-    params_to_update = model_ft.parameters()
-    print("Params to learn:")
-    if model_params['feature_extract']:
-        print('With feature extraction:')
-        params_to_update = []
-        for name,param in model_ft.named_parameters():
-            if param.requires_grad == True:
-                params_to_update.append(param)
-                print("\t",name)
-    else:
-        print('Without feature extraction:')
-        for name,param in model_ft.named_parameters():
-            if param.requires_grad == True:
-                print("\t",name)
-
-    # Observe that all parameters are being optimized
-    optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
-
-    # Setup the loss function
-    criterion = nn.CrossEntropyLoss()
+    ## Send the model to GPU
+    #model_ft = model_ft.to(device)
+#
+#    # Gather the parameters to be optimized/updated in this run. If we are
+#    #  finetuning we will be updating all parameters. However, if we are
+#    #  doing feature extract method, we will only update the parameters
+#    #  that we have just initialized, i.e. the parameters with requires_grad
+#    #  is True.
+#    params_to_update = model_ft.parameters()
+#    print("Params to learn:")
+#    if model_params['feature_extract']:
+#        print('With feature extraction:')
+#        params_to_update = []
+#        for name,param in model_ft.named_parameters():
+#            if param.requires_grad == True:
+#                params_to_update.append(param)
+#                print("\t",name)
+#    else:
+#        print('Without feature extraction:')
+#        for name,param in model_ft.named_parameters():
+#            if param.requires_grad == True:
+#                print("\t",name)
+#
+#    # Observe that all parameters are being optimized
+#    optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
+#
+#    # Setup the loss function
+#    criterion = nn.CrossEntropyLoss()
 
     return device, model_ft, input_size, optimizer_ft, criterion
 
