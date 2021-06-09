@@ -94,8 +94,8 @@ class WindowDataset(torch.utils.data.Dataset):
             clip['startFrame'] += clip_cut
             clip['endFrame'] -= clip_cut
 
-            clip_len = int(clip['endFrame'] - clip['startFrame'] + 1 - (self.winlen - self.wingap)) // self.wingap
-            self.params['clips'][i]['num_samps'] = clip_len
+            clip_len = self.calc_num_samps(clip)
+            clip['num_samps'] = clip_len
             if clip_len == 0:
                 del self.clip_ids[n]
                 continue
@@ -109,11 +109,43 @@ class WindowDataset(torch.utils.data.Dataset):
         self.total = self.cs[-1] + 1 # side effect of above indexing fix
         self.clip_lens[0] += 1 # restore length semantics
 
-        raise Exception
+    
+    def calc_num_samps(self, clip):
+        return int(clip['endFrame'] - clip['startFrame'] + 1 - (self.winlen - self.wingap)) // self.wingap
 
 
     def __len__(self):
         return self.total
+
+
+    def crop_out(self, frame, poi, crop_sz):
+        """
+        Returns crop-outs from a frame, centered around pixels of interest,
+        of size crop_sz.
+        """
+        
+        print("Don't call this yet please!")
+        raise NotImplementedError
+        
+        #limx, limy = *frame.shape[1:]  # frame shape was: C * <img_sz>
+        crops = []
+        for i in range(poi.shape[0]):
+            idx = poi[i, :]
+            coords = []
+            pad_sz = []
+
+            # assuming same crop_sz for all points
+            for j in range(crop_sz.shape[0]):
+                cur_pad = [
+                    crop_sz[j]/2-idx[j]+1,
+                    # HERE
+                ]
+                coords[i] = slice(
+                    max(idx[j] - crop_sz[j]/2, 0),
+                    max(idx[j] + crop_sz[j]/2, limx))
+            
+            #crops.append(np.pad(frame[*coords[i]], () mode='edge'))
+
 
 
     def infer_pose_files(self):
@@ -218,10 +250,13 @@ class WindowDataset(torch.utils.data.Dataset):
         last_file = None
         data = None
         slices = [slice(i*3, i*3+2) for i in idcs]
+        # WARNING: clip_ids and clip_lens will become garbage after this loop!
+        clids = []
         for n, clid in enumerate(self.clip_ids):
-            print("Filling in clip {}".format(clid))
-
             c = self.params['clips'][clid]
+            print("Filling in clip {} : [{} - {}]" \
+                .format(clid, c['startFrame'], c['endFrame']))
+
             feat_file = c['rosbag']
             if feat_file != last_file:
                 print("Data is being imported from: {}".format(feat_file))
@@ -246,8 +281,6 @@ class WindowDataset(torch.utils.data.Dataset):
                     print("FAIL TYPE 1")
                     fail_cnts[0] += 1
                     c['features'] = None
-                    del self.clip_ids[n]
-                    del self.clip_lens[n]
                     esc_flag = True
                     break
 
@@ -263,8 +296,6 @@ class WindowDataset(torch.utils.data.Dataset):
                 print("FAIL TYPE 2")
                 fail_cnts[1] += 1
                 c['features'] = None
-                del self.clip_ids[n]
-                del self.clip_lens[n]
                 continue
 
             if nan_cnt > 0:
@@ -279,8 +310,20 @@ class WindowDataset(torch.utils.data.Dataset):
             #angles = np.arctan2(doi.reshape(somehow))
             #dists = np.linalg.norm(doi)
             c['features'] = doi
-            c['startFrame'] = ground
-            self.clip_lens[n] = int(c['endFrame'] - c['startFrame'] + 1)
+            c['startFrame'] += ground
+            c['num_samps'] = self.calc_num_samps(c)
+            clids.append(clid)
+
+            print("Done with clip {} : [{} - {}] @ {} < {}/{}" \
+                .format(clid, c['startFrame'], c['endFrame'], ground, \
+                c['features'].shape, self.params['clips'][clid]['features'].shape))
+
+
+        # WARNING: need to do some housekeeping here
+        # update clip_ids
+        self.clip_ids = clids
+        # clip_lens is now out of sync with clip_ids, so update it accordingly
+        self.clip_lens = [self.params['clips'][clid]['num_samps'] for clid in self.clip_ids]
 
         print("Done with features, stats are: ZOH {}, FAIL1 {}, FAIL2 {}, TOTAL {}" \
                 .format(zoh_cnt, fail_cnts[0], fail_cnts[1], total))
@@ -420,19 +463,28 @@ class WindowDataset(torch.utils.data.Dataset):
         clip, frame = self.idx2coords(idx)
 
         imgs = []
-        for i in range(frame, frame+self.winlen):
+        feats = []
+        for n, i in enumerate(range(frame, frame+self.winlen)):
             img = self.load_img(clip, frame)
             if self.transform:
                 img = self.transform(img)
             imgs.append(img.unsqueeze(0))
+            try:
+                feats.append(torch.from_numpy(np.expand_dims(self.params['clips'][clip]['features'][n, :].squeeze(), axis=0)))
+            except KeyError:
+                print("Data from clip: {} / {} / {}".format(clip, n, i))
+                print(self.params['clips'][clip])
+                raise KeyError
 
         img_tensor = torch.cat(imgs, dim=0)
+        feat_tensor = torch.cat(feats, dim=0)
 
         # the output batch should be a dictionary containing:
         #   'frames': batch_size * window_size * <img_dims> - Tensor
+        #   'features': batch_size * window_size * <feat_dims> - Tensor
         #   'label': batch_size - Tensor
         #   'dbg': batch_size - list of tuples
-        sample = {'frames': img_tensor, 'label': self.params['clips'][clip]['class_label'], 'dbg': (clip, frame)}
+        sample = {'frames': img_tensor, 'features': feat_tensor, 'label': self.params['clips'][clip]['class_label'], 'dbg': (clip, frame)}
         return sample
 
 
@@ -440,7 +492,7 @@ class FusionModel(torch.nn.Module):
     """
     Model that concatenates and then fuses feature vectors over a rolling window.
     """
-    def __init__(self, model_core, winlen, num_classes):
+    def __init__(self, model_core, winlen, num_classes, feat_sz_in, feat_sz_out=20):
         """
         Given a core model, run it on sequential frames and glue the results
         together via an FC output layer.
@@ -451,10 +503,17 @@ class FusionModel(torch.nn.Module):
         self.glue_sz = self.core.fc.out_features*winlen
         self.glue = nn.Linear(self.glue_sz, num_classes)
         self.num_classes = num_classes
+
+        self.feat_layer = nn.Sequential(
+            nn.Linear(feat_sz_in, feat_sz_out),
+            nn.ReLU()
+        )
+
         # TODO I think this is not required for CrossEntropyLoss
         #self.lsm = nn.LogSoftmax(dim=0)     # TODO is the dimension correct?
 
-        torch.nn.init.normal_(self.glue.weight)    # TODO this initialization might be a bit dumb
+        for lw in [self.glue.weight, self.feat_layer[0].weight]:
+            torch.nn.init.normal_(lw)    # TODO this initialization might be a bit dumb
 
     def get_cur_device(self):
         return next(self.parameters()).device
@@ -464,17 +523,30 @@ class FusionModel(torch.nn.Module):
         self.core.to(*args, **kwargs)
         return self
 
-    def forward(self, data_in):
+    def forward(self, data_in, feats_in):
         """
         data_in is a list of 4D volumes:
             data_in: win_len x [batch_sz * <img_dims>]
+        feats_in is a list of 2D volumes:
+            feats_in: win_len x [batch_sz * <feat_dims>]
         """
         feat_vecs = []
         for vol in data_in:
             feat_vecs.append(self.core(vol))
 
         feat_tens = torch.cat(feat_vecs, dim=1)
-        guess = self.glue(feat_tens)
+
+        # open pose stuff here
+        feats_out_lst = []
+        for ff in feats_in:
+            feats_out_lst.append(self.feat_layer(feats_in))
+        
+        feats_out = torch.cat(feats_out_lst, dim=1)
+
+        # just concatenate them with the visual features and pray
+        feats_total = torch.cat([feat_tens, feats_out], dim=1)
+
+        guess = self.glue(feats_total)
         #preds = self.lsm(guess)
         return guess #preds
 
@@ -491,7 +563,7 @@ def set_parameter_requires_grad(model, feature_extracting):
             param.requires_grad = False
 
 
-def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pretrained=True):
+def setup_fusion_model(num_glue, buffer_sz, feat_sz_in, num_classes, feature_extract, use_pretrained=True):
     """
     Set up the fusion model, with a ResNet18 core modified to give a feature vector output,
     concatenated over a frame window to feed into the fusion layers of a fusion model.
@@ -505,7 +577,7 @@ def setup_fusion_model(num_glue, buffer_sz, num_classes, feature_extract, use_pr
     model_core.fc = nn.Linear(num_ftrs, num_glue)
     input_size = 224
 
-    model_fus = FusionModel(model_core, buffer_sz, num_classes)
+    model_fus = FusionModel(model_core, buffer_sz, num_classes, feat_sz_in)
 
 
     ## GhostNet invocation - needs more work if it is to be used!
@@ -672,7 +744,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
 
     print(model)
     # Interrupts execution flow - *ONLY* enable for debugging
-    debug_zone(ds_dict, split_info, device, model, optimizer)
+    #debug_zone(ds_dict, split_info, device, model, optimizer)
 
     if train_params['use_sampler']:
         # TODO: should there be two samplers or one?
@@ -704,6 +776,7 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             for batch in dl_dict[phase]:
                 frames = batch['frames']
                 labels = batch['label']
+                feats = batch['features']
                 clip, frame_num = batch['dbg']
 
                 optimizer.zero_grad()
@@ -714,17 +787,22 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                         # we need to *NOT* do index selections in .forward() calls
                         # so we split everything up here instead
                         frame_list = []
+                        feat_list = []
                         for i in range(frames.shape[1]):
                             idx = torch.tensor([i])
                             sel_raw = torch.index_select(frames, 1, idx)
                             sel = sel_raw.squeeze(dim=1)    # kill time dimension
                             frame_list.append(sel.to(device))
 
+                            fraw = torch.index_select(feats, 1, idx)
+                            fel = fraw.squeeze(dim=1)
+                            feat_list.append(fel.to(device))
+
                         if torch.any(frames.isnan()):
                             print('Found NaN in frame_list!!!')
                             raise ValueError
 
-                        outputs = model(frame_list)
+                        outputs = model(frame_list, feat_list)
 
                         if torch.any(outputs.isnan()):
                             print('Found NaN in outputs!!!')
@@ -783,52 +861,53 @@ def hw_model_setup(model_params, opt_params, device_id, verbose=False):
 
 
     ## DEBUGGING ##
-    model_ft = None
-    input_size = 224
-    optimizer_ft = None
-    criterion = None
+    #model_ft = None
+    #input_size = 224
+    #optimizer_ft = None
+    #criterion = None
 
     # Initialize the fine-tuning model for this run
-    #model_ft, input_size = setup_fusion_model(
-    #        model_params['num_glue'],
-    #        model_params['buffer_sz'],
-    #        model_params['num_classes'],
-    #        model_params['feature_extract'],
-    #        model_params['use_pretrained']
-    #        )
+    model_ft, input_size = setup_fusion_model(
+            model_params['num_glue'],
+            model_params['buffer_sz'],
+            model_params['feat_sz_in'],
+            model_params['num_classes'],
+            model_params['feature_extract'],
+            model_params['use_pretrained']
+            )
 
-    ## Print the model we just instantiated
-    #if verbose:
-    #    print(model_ft)
+    # Print the model we just instantiated
+    if verbose:
+        print(model_ft)
 
-    ## Send the model to GPU
-    #model_ft = model_ft.to(device)
-#
-#    # Gather the parameters to be optimized/updated in this run. If we are
-#    #  finetuning we will be updating all parameters. However, if we are
-#    #  doing feature extract method, we will only update the parameters
-#    #  that we have just initialized, i.e. the parameters with requires_grad
-#    #  is True.
-#    params_to_update = model_ft.parameters()
-#    print("Params to learn:")
-#    if model_params['feature_extract']:
-#        print('With feature extraction:')
-#        params_to_update = []
-#        for name,param in model_ft.named_parameters():
-#            if param.requires_grad == True:
-#                params_to_update.append(param)
-#                print("\t",name)
-#    else:
-#        print('Without feature extraction:')
-#        for name,param in model_ft.named_parameters():
-#            if param.requires_grad == True:
-#                print("\t",name)
-#
-#    # Observe that all parameters are being optimized
-#    optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
-#
-#    # Setup the loss function
-#    criterion = nn.CrossEntropyLoss()
+    # Send the model to GPU
+    model_ft = model_ft.to(device)
+
+    # Gather the parameters to be optimized/updated in this run. If we are
+    #  finetuning we will be updating all parameters. However, if we are
+    #  doing feature extract method, we will only update the parameters
+    #  that we have just initialized, i.e. the parameters with requires_grad
+    #  is True.
+    params_to_update = model_ft.parameters()
+    print("Params to learn:")
+    if model_params['feature_extract']:
+        print('With feature extraction:')
+        params_to_update = []
+        for name,param in model_ft.named_parameters():
+            if param.requires_grad == True:
+                params_to_update.append(param)
+                print("\t",name)
+    else:
+        print('Without feature extraction:')
+        for name,param in model_ft.named_parameters():
+            if param.requires_grad == True:
+                print("\t",name)
+
+    # Observe that all parameters are being optimized
+    optimizer_ft = optim.SGD(params_to_update, lr=opt_params['lr'], momentum=opt_params['momentum'])
+
+    # Setup the loss function
+    criterion = nn.CrossEntropyLoss()
 
     return device, model_ft, input_size, optimizer_ft, criterion
 
@@ -864,7 +943,8 @@ def main(args):
             'feature_extract': args.feature_extract,
             'use_pretrained': not args.use_default_init,
             'buffer_sz': args.winlen,
-            'num_glue': args.fusion_glue_sz
+            'num_glue': args.fusion_glue_sz,
+            'feat_sz_in': args.feat_sz_in       # THIS IS NOT DYNAMICALLY SET!!!
             }
 
     opt_params = {
@@ -913,6 +993,7 @@ if __name__=='__main__':
     parser.add_argument('winlen', type=int, help='the number of frames per window (also the model\'s buffer memory size)')
     #parser.add_argument('fusion_buffer_sz', type=int, help='buffer depth in the fusion model')
     parser.add_argument('fusion_glue_sz', type=int, help='resnet output size in the fusion model')
+    parser.add_argument('feat_sz_in', type=int, help='dimension of OpenPose features')
 
     parser.add_argument('--wingap', '-w', type=int, help='the difference between window starts [default: same as winlen]')
     parser.add_argument('--feature_extract', '-e', action='store_false', help='set this switch to fine-tune all layers')
