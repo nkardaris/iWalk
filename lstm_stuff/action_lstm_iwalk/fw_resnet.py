@@ -81,7 +81,7 @@ class WindowDataset(torch.utils.data.Dataset):
 
             nframes = clip['endFrame'] - clip['startFrame'] + 1
             clip_cut = int(nframes * self.rest_fact)
-            if (nframes - 2*clip_cut > winlen):
+            if (nframes - 2*clip_cut < winlen):
                 print('Clip frames for window length depleted! Tried removing {}*2 from {}' \
                     .format(clip_cut, nframes))
                 continue

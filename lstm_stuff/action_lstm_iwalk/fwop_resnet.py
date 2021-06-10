@@ -19,6 +19,7 @@ import pickle
 import argparse
 from skimage import io
 import traceback
+from collections import OrderedDict
 
 # extra import
 from pytorch_memlab import MemReporter
@@ -81,6 +82,7 @@ class WindowDataset(torch.utils.data.Dataset):
 
         self.clip_ids = self.params['splits'][split_idx][mode+'ing']
         self.clip_lens = []
+        clids = []
         for n, i in enumerate(self.clip_ids):
             clip = self.params['clips'][i]
 
@@ -97,12 +99,28 @@ class WindowDataset(torch.utils.data.Dataset):
             clip_len = self.calc_num_samps(clip)
             clip['num_samps'] = clip_len
             if clip_len == 0:
-                del self.clip_ids[n]
                 continue
             self.clip_lens.append(clip_len)
+            clids.append(i)
+
+        self.clip_ids = clids
+
+        #print("DATASET INITIALLY CONTAINS: {} clips, {} clip_lens" \
+        #        .format(len(self.clip_ids), len(self.clip_lens)))
+        #print(self.clip_ids)
+        #print("--------------")
+        #print(self.clip_lens)
 
         # now prune NaN poses and add pose data to each frame in the clips
         self.update_cloner()
+    
+        #print("DATASET NOW CONTAINS: {} clips, {} clip_lens" \
+        #        .format(len(self.clip_ids), len(self.clip_lens)))
+        #print(self.clip_ids)
+        #print("--------------")
+        #print(self.clip_lens)
+
+        #raise Exception
 
         self.clip_lens[0] -= 1  # IMPORTANT DETAIL: indexing starts at 0!
         self.cs = np.cumsum(self.clip_lens)
@@ -112,6 +130,20 @@ class WindowDataset(torch.utils.data.Dataset):
     
     def calc_num_samps(self, clip):
         return int(clip['endFrame'] - clip['startFrame'] + 1 - (self.winlen - self.wingap)) // self.wingap
+
+    
+    def get_class_dist(self):
+        """
+        Returns a list of counts for clip class labels
+        """
+        cnts = OrderedDict()
+        for c in self.clip_ids:
+            label = self.params['clips'][c]['class_label']
+            if label in cnts.keys():
+                cnts[label] += 1
+            else:
+                cnts[label] = 0
+        return cnts
 
 
     def __len__(self):
@@ -492,7 +524,7 @@ class WindowDataset(torch.utils.data.Dataset):
                 raise KeyError
 
         img_tensor = torch.cat(imgs, dim=0).float()
-        feat_tensor = torch.cat(feats, dim=0)
+        feat_tensor = torch.Tensor(torch.cat(feats, dim=0))
 
         # the output batch should be a dictionary containing:
         #   'frames': batch_size * window_size * <img_dims> - Tensor
@@ -519,6 +551,7 @@ class FusionModel(torch.nn.Module):
 
         # Note that input to glue is now compounded!
         self.glue = nn.Linear(self.glue_sz + winlen*feat_sz_out, num_classes)
+        #self.glue = nn.Linear(self.glue_sz, num_classes)
         self.num_classes = num_classes
 
         self.feat_layer = nn.Sequential(
@@ -565,6 +598,8 @@ class FusionModel(torch.nn.Module):
 
         feat_tens = torch.cat(feat_vecs, dim=1)
 
+        #print("Expected: {}, got: {}".format(self.feat_layer[0].in_features, [f.shape for f in feats_in]))
+
         # open pose stuff here
         feats_out = torch.cat([self.feat_layer(f) for f in feats_in], dim=1)
 
@@ -572,6 +607,7 @@ class FusionModel(torch.nn.Module):
         feats_total = torch.cat([feat_tens, feats_out], dim=1)
 
         guess = self.glue(feats_total)
+        #guess = self.glue(feat_tens)
         #preds = self.lsm(guess)
         return guess #preds
 
@@ -771,13 +807,28 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     # Interrupts execution flow - *ONLY* enable for debugging
     #debug_zone(ds_dict, split_info, device, model, optimizer)
 
+    train_class_dist = ds_dict['train'].get_class_dist()
+    print("Training class label distribution: {}".format(train_class_dist))
+    test_class_dist = ds_dict['test'].get_class_dist()
+    print("Testing class label distribution: {}".format(test_class_dist))
+
     if train_params['use_sampler']:
-        # TODO: should there be two samplers or one?
-        dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
-        dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
+        # WARNING: when samples are pruned, the test loader can run out of samples for a class!
+        if (len(train_class_dist) != len(test_class_dist)):
+            train_sampler = get_weighted_sampler(split_info, ds_dict['train'])
+            dl_dict = {}
+            dl_dict['train'] = train_dl = torch.utils.data.DataLoader(ds_dict['train'], \
                 batch_size=train_params['batch_size'], \
-                sampler=dl_samplers[x], num_workers=4) \
-                for x in ['train', 'test']}
+                sampler=train_sampler, num_workers=4)
+            dl_dict['test'] = torch.utils.data.DataLoader(ds_dict['test'], \
+                batch_size=train_params['batch_size'], \
+                shuffle=True, num_workers=4)
+        else:
+            dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
+            dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
+                    batch_size=train_params['batch_size'], \
+                    sampler=dl_samplers[x], num_workers=4) \
+                    for x in ['train', 'test']}
     else:
         dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
                 batch_size=train_params['batch_size'], \
