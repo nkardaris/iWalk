@@ -239,6 +239,7 @@ class WindowDataset(torch.utils.data.Dataset):
 
 
     def update_cloner(self, cutoff_rate=0.9, idcs=[0,4,7]):
+        # TODO: propagate cutoff_rate and idcs up the call chain to make them configurable
         """
         Find an entry that has no NaNs as a starting point, then keep updating
         entries forward through time, overwriting NaNs whenever they are found.
@@ -249,13 +250,16 @@ class WindowDataset(torch.utils.data.Dataset):
 
         last_file = None
         data = None
+
+        # WARNING: specific to current OpenPose output format!!!
         slices = [slice(i*3, i*3+2) for i in idcs]
+
         # WARNING: clip_ids and clip_lens will become garbage after this loop!
         clids = []
         for n, clid in enumerate(self.clip_ids):
             c = self.params['clips'][clid]
-            print("Filling in clip {} : [{} - {}]" \
-                .format(clid, c['startFrame'], c['endFrame']))
+            #print("Filling in clip {} : [{} - {}]" \
+            #    .format(clid, c['startFrame'], c['endFrame']))
 
             feat_file = c['rosbag']
             if feat_file != last_file:
@@ -278,7 +282,7 @@ class WindowDataset(torch.utils.data.Dataset):
                 ground += 1
                 # if we ran out of data for this clip, drop it
                 if ground == doi.shape[0]:
-                    print("FAIL TYPE 1")
+                    #print("FAIL TYPE 1")
                     fail_cnts[0] += 1
                     c['features'] = None
                     esc_flag = True
@@ -291,32 +295,36 @@ class WindowDataset(torch.utils.data.Dataset):
 
             # check NaN entries
             nan_cnt = np.sum(np.isnan(doi[f]).any() for f in range(ground, ground+new_len-1))
-            nan_rate = (nan_cnt+ground) / doi.shape[0]  # skipped entries had NaNs too!
+            nan_rate = (nan_cnt+ground-1) / doi.shape[0]  # skipped entries had NaNs too!
             if nan_rate > cutoff_rate:
-                print("FAIL TYPE 2")
+                #print("FAIL TYPE 2")
                 fail_cnts[1] += 1
                 c['features'] = None
                 continue
 
             if nan_cnt > 0:
-                print("Applying ZOH...")
+                #print("Applying ZOH...")
                 zoh_cnt += 1
                 self.clone_missing(doi, ground)
 
             anchor = doi[ground,...]
-            doi = (doi-anchor)[ground+1:,...]
+            doi = (doi-anchor)[ground+1:,1:,...]    # the 1: drops the anchor point!
 
             ## TODO: Maybe these are interesting?
             #angles = np.arctan2(doi.reshape(somehow))
             #dists = np.linalg.norm(doi)
-            c['features'] = doi
+            c['features'] = doi.reshape((doi.shape[0], -1))
             c['startFrame'] += ground
             c['num_samps'] = self.calc_num_samps(c)
             clids.append(clid)
 
-            print("Done with clip {} : [{} - {}] @ {} < {}/{}" \
-                .format(clid, c['startFrame'], c['endFrame'], ground, \
-                c['features'].shape, self.params['clips'][clid]['features'].shape))
+            if np.isnan(c['features']).any():
+                print("Features are still corrupt! Aborting.")
+                raise ValueError
+
+            #print("Done with clip {} : [{} - {}] @ {} < {}/{}" \
+            #    .format(clid, c['startFrame'], c['endFrame'], ground, \
+            #    c['features'].shape, self.params['clips'][clid]['features'].shape))
 
 
         # WARNING: need to do some housekeeping here
@@ -328,19 +336,22 @@ class WindowDataset(torch.utils.data.Dataset):
         print("Done with features, stats are: ZOH {}, FAIL1 {}, FAIL2 {}, TOTAL {}" \
                 .format(zoh_cnt, fail_cnts[0], fail_cnts[1], total))
 
+        # return the feature size expected to be the input of a torch.nn layer using the features
+        return 4
+
 
     def clone_missing(self, clip_data, ground):
         """
         Performs const interpolation in forward temporal direction.
-        WARNING: operates in-place on clip_data!!
+        WARNING: operates in-place on clip data
         """
-        last_valid = clip_data[ground,...]
-        for i in range(ground, clip_data.shape[0]):
-            cur = clip_data[i,...]
-            cur_tar = np.isnan(cur)
+        last_valid = clip_data[ground,...]  # no NaNs here
+
+        for i in range(ground+1, clip_data.shape[0]):
+            cur_tar = np.isnan(clip_data[i,...])
             if cur_tar.any():
-                cur = np.where(cur_tar, last_valid, cur)
-            last_valid = cur
+                clip_data[i,...] = np.where(cur_tar, last_valid, clip_data[i,...])
+            last_valid = clip_data[i,...]
 
 
     def interpolate_missing(self, data_volume, interp):
@@ -470,13 +481,17 @@ class WindowDataset(torch.utils.data.Dataset):
                 img = self.transform(img)
             imgs.append(img.unsqueeze(0))
             try:
-                feats.append(torch.from_numpy(np.expand_dims(self.params['clips'][clip]['features'][n, :].squeeze(), axis=0)))
+                feats.append(
+                        torch.from_numpy(
+                            np.expand_dims(
+                                self.params['clips'][clip]['features'][n, :].squeeze(),
+                                axis=0)).float())
             except KeyError:
                 print("Data from clip: {} / {} / {}".format(clip, n, i))
                 print(self.params['clips'][clip])
                 raise KeyError
 
-        img_tensor = torch.cat(imgs, dim=0)
+        img_tensor = torch.cat(imgs, dim=0).float()
         feat_tensor = torch.cat(feats, dim=0)
 
         # the output batch should be a dictionary containing:
@@ -501,7 +516,9 @@ class FusionModel(torch.nn.Module):
 
         self.core = model_core
         self.glue_sz = self.core.fc.out_features*winlen
-        self.glue = nn.Linear(self.glue_sz, num_classes)
+
+        # Note that input to glue is now compounded!
+        self.glue = nn.Linear(self.glue_sz + winlen*feat_sz_out, num_classes)
         self.num_classes = num_classes
 
         self.feat_layer = nn.Sequential(
@@ -529,7 +546,19 @@ class FusionModel(torch.nn.Module):
             data_in: win_len x [batch_sz * <img_dims>]
         feats_in is a list of 2D volumes:
             feats_in: win_len x [batch_sz * <feat_dims>]
+
+
+        STILL FAILING:
+            crashes after several forward AND backward passes, WHY?!
+        
+        https://discuss.pytorch.org/t/runtime-error-cuda-error-cublas-status-execution-failed-when-calling-cublassgemm/80115
         """
+
+        for f in feats_in:
+            if torch.isnan(f).any():
+                print("Feature input contains NaN!!!")
+                raise ValueError
+
         feat_vecs = []
         for vol in data_in:
             feat_vecs.append(self.core(vol))
@@ -537,11 +566,7 @@ class FusionModel(torch.nn.Module):
         feat_tens = torch.cat(feat_vecs, dim=1)
 
         # open pose stuff here
-        feats_out_lst = []
-        for ff in feats_in:
-            feats_out_lst.append(self.feat_layer(feats_in))
-        
-        feats_out = torch.cat(feats_out_lst, dim=1)
+        feats_out = torch.cat([self.feat_layer(f) for f in feats_in], dim=1)
 
         # just concatenate them with the visual features and pray
         feats_total = torch.cat([feat_tens, feats_out], dim=1)
