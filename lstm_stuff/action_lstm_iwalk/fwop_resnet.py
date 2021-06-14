@@ -539,7 +539,7 @@ class FusionModel(torch.nn.Module):
     """
     Model that concatenates and then fuses feature vectors over a rolling window.
     """
-    def __init__(self, model_core, winlen, num_classes, feat_sz_in, feat_sz_out=20):
+    def __init__(self, model_core, winlen, num_classes, feat_sz_in, feat_sz_out=10):
         """
         Given a core model, run it on sequential frames and glue the results
         together via an FC output layer.
@@ -580,36 +580,53 @@ class FusionModel(torch.nn.Module):
         feats_in is a list of 2D volumes:
             feats_in: win_len x [batch_sz * <feat_dims>]
 
-
-        STILL FAILING:
-            crashes after several forward AND backward passes, WHY?!
-        
-        https://discuss.pytorch.org/t/runtime-error-cuda-error-cublas-status-execution-failed-when-calling-cublassgemm/80115
+        Old but thread:
+            https://discuss.pytorch.org/t/runtime-error-cuda-error-cublas-status-execution-failed-when-calling-cublassgemm/80115
         """
 
-        for f in feats_in:
-            if torch.isnan(f).any():
-                print("Feature input contains NaN!!!")
-                raise ValueError
+        try:
+            for f in feats_in:
+                if torch.isnan(f).any():
+                    print("Feature input contains NaN!!!")
+                    raise ValueError
 
-        feat_vecs = []
-        for vol in data_in:
-            feat_vecs.append(self.core(vol))
+            feat_vecs = []
+            for vol in data_in:
+                feat_vecs.append(self.core(vol))
 
-        feat_tens = torch.cat(feat_vecs, dim=1)
+            feat_tens = torch.cat(feat_vecs, dim=1)
 
-        #print("Expected: {}, got: {}".format(self.feat_layer[0].in_features, [f.shape for f in feats_in]))
+            #print("Expected: {}, got: {}".format(self.feat_layer[0].in_features, [f.shape for f in feats_in]))
 
-        # open pose stuff here
-        feats_out = torch.cat([self.feat_layer(f) for f in feats_in], dim=1)
+            # open pose stuff here
+            feats_out = torch.cat([self.feat_layer(f) for f in feats_in], dim=1)
 
-        # just concatenate them with the visual features and pray
-        feats_total = torch.cat([feat_tens, feats_out], dim=1)
+            # just concatenate them with the visual features and pray
+            feats_total = torch.cat([feat_tens, feats_out], dim=1)
 
-        guess = self.glue(feats_total)
-        #guess = self.glue(feat_tens)
-        #preds = self.lsm(guess)
-        return guess #preds
+            guess = self.glue(feats_total)
+            #guess = self.glue(feat_tens)
+            #preds = self.lsm(guess)
+            return guess #preds
+        except:
+            print("ERROR: forward() has failed!")
+
+            print("\n--- RAW DATA ---")
+            for vol in data_in:
+                print(vol)
+            for f in feats_in:
+                print(f)
+            print("----------------")
+
+            print("\nInput shapes:")
+            print("Core volumes:")
+            for vol in data_in:
+                print(vol.shape)
+            print("\nPose features:")
+            for f in feats_in:
+                print(f.shape)
+
+            raise Exception
 
 
 
@@ -776,6 +793,45 @@ def get_weighted_sampler(split_info, dataset, replacement=True):
     return dl_sampler
 
 
+def blend_clip_idcs(split_info, split_idx, class_weighted=True, val_ratio=0.05):
+    """
+    Used to change the leave-one-out logic.
+    The point is to take the given train/test clip indices
+    and shuffle them at random, rather than based on a subject.
+
+    To create a balanced testing representation, clips are shuffled
+    with respect to the test set when class_weighted is True.
+
+
+    val_ratio=0.05 runs for some reason, 0.2 does *NOT* (crashes with repro error)
+    """
+    clips_total = split_info['splits'][split_idx]['training'] \
+            + split_info['splits'][split_idx]['testing']
+
+    print("Labels are: {}".format(split_info['classes']))
+
+    weights = None
+    if (class_weighted):
+        cl_idcs = []
+        for cl in split_info['classes']:
+            idcs = [i for i in range(len(clips_total)) \
+                    if split_info['clips'][clips_total[i]]['class_label'] == cl]
+            cl_idcs.append(idcs)
+        cl_ws = 1. / np.array([len(idcs) for idcs in cl_idcs])
+        weights = np.zeros(len(clips_total), dtype=np.float)
+        for idcs, clw in zip(cl_idcs, cl_ws):
+            weights[idcs] = clw
+        weights /= np.sum(weights)
+
+    val_sz = int(val_ratio * len(clips_total))
+    test_samples = np.sort(np.random.choice(clips_total, size=val_sz, replace=False, p=weights))
+    train_samples = [c for c in clips_total if c not in test_samples]
+
+    return train_samples, test_samples.squeeze().tolist()
+
+
+
+
 def training_manager(model, train_params, optimizer,  criterion, split_info, device, input_size):
     """
     Function that takes as input a clip information and a model
@@ -799,7 +855,28 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
     }
-    ds_dict = {mode: WindowDataset(train_params['split_idx'], split_info, mode, \
+
+    if train_params['blend_sets']:
+        train_samps, test_samps = blend_clip_idcs(split_info, train_params['split_idx'])
+        
+
+        #print("This is the testing set before blending: {} - {}".format(split_info['splits'][train_params['split_idx']]['testing'], \
+        #        type(split_info['splits'][train_params['split_idx']]['testing'])))
+
+        split_info['splits'][train_params['split_idx']]['training'] = train_samps
+        split_info['splits'][train_params['split_idx']]['testing'] = test_samps
+
+        #print("This is the testing set after blending: {} - {}".format(split_info['splits'][train_params['split_idx']]['testing'], \
+        #        type(split_info['splits'][train_params['split_idx']]['testing'])))
+
+        print("Dataset has been blended! Currently at a:\n{} - {} train-val split" \
+                .format(len(train_samps), len(test_samps)))
+
+        ds_dict = {mode: WindowDataset(train_params['split_idx'], split_info, mode, \
+            train_params['winlen'], train_params['wingap'], data_transforms['test'], train_params['restriction']) \
+            for mode in ['train', 'test']}
+    else:
+        ds_dict = {mode: WindowDataset(train_params['split_idx'], split_info, mode, \
             train_params['winlen'], train_params['wingap'], data_transforms['test'], train_params['restriction']) \
             for mode in ['train', 'test']}
 
@@ -1035,7 +1112,8 @@ def main(args):
             'winlen': args.winlen,
             'wingap': args.wingap,
             'use_sampler': not args.no_sampler_balancing,
-            'restriction': args.restriction
+            'restriction': args.restriction,
+            'blend_sets': args.blend_sets
             }
 
     split_info = {}
@@ -1074,6 +1152,7 @@ if __name__=='__main__':
     parser.add_argument('--wingap', '-w', type=int, help='the difference between window starts [default: same as winlen]')
     parser.add_argument('--feature_extract', '-e', action='store_false', help='set this switch to fine-tune all layers')
     parser.add_argument('--use_default_init', '-u', action='store_true', help='set to use default weight inits instead of the pretrained model')
+    parser.add_argument('--blend_sets', '-s', action='store_true', help='set to use dataset blending instead of default leave-one-out splits')
     parser.add_argument('--no_sampler_balancing', '-n', action='store_true', help='disable weighted sampling')
     parser.add_argument('--output_path', '-o', help='optional destination directory path for the model and accuracy log')
     parser.add_argument('--split_idx', '-x', type=int, default=0, help='set the split index to train/test on [default: 0]')
@@ -1083,7 +1162,7 @@ if __name__=='__main__':
     parser.add_argument('--restriction', '-r', type=float, default=0.0, help='ratio of frames to trim from clips\' start and finish [default: 0.0]')
     parser.add_argument('--new_csv_root', '-c', help='add if the directory where the .csv feature files is different than the one in the pickle parameters')
 
-    parser.set_defaults(feature_extract=True, use_default_init=False, no_sampler_balancing=False)
+    parser.set_defaults(feature_extract=True, use_default_init=False, no_sampler_balancing=False, blend_sets=False)
 
     args = parser.parse_args()
 
