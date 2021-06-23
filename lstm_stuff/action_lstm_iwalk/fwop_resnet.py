@@ -323,7 +323,7 @@ class WindowDataset(torch.utils.data.Dataset):
             if esc_flag:
                 continue
 
-            new_len = doi.shape[0] - ground + 1
+            new_len = doi.shape[0] - ground
 
             # check NaN entries
             nan_cnt = np.sum(np.isnan(doi[f]).any() for f in range(ground, ground+new_len-1))
@@ -339,13 +339,44 @@ class WindowDataset(torch.utils.data.Dataset):
                 zoh_cnt += 1
                 self.clone_missing(doi, ground)
 
-            anchor = doi[ground,...]
-            doi = (doi-anchor)[ground+1:,1:,...]    # the 1: drops the anchor point!
+            # deltas contains temporal differnces
+            # these have to be in shape: frames * [feat_num x feat_dims]
+            # no need to drop the anchor point here
+            # first diff is extended to before ground if possible
+            deltas = np.zeros((new_len, *doi.shape[1:]))
+            if ground > 0:
+                # backwards ZOH
+                patch = np.where( \
+                        np.isnan(doi[ground-1,...]), \
+                        doi[ground,...], \
+                        doi[ground-1,...])
+                deltas[0,...] = doi[ground,...]-patch
+
+            deltas[1:,...] = doi[ground+1:,...]-doi[ground:-1,...]
+
+            deltas = deltas.reshape((deltas.shape[0], -1))
+
+            anchors = doi[:,0:1,...]  # one anchor point per frame, use 0:1
+            #doi = (doi-anchor)[ground:,1:,...]    # the 1: drops the anchor point!
+            doi = (doi-anchors)[ground:,1:,...]   # the 1: drops the anchor point!
 
             ## TODO: Maybe these are interesting?
             #angles = np.arctan2(doi.reshape(somehow))
             #dists = np.linalg.norm(doi)
-            c['features'] = doi.reshape((doi.shape[0], -1))
+            
+            doi = doi.reshape((doi.shape[0], -1))
+            tot_feats = np.concatenate([doi, deltas], axis=1)
+
+            #print("Shapes: DOI / DELTAS / FEATS:")
+            #print(doi.shape)
+            #print(deltas.shape)
+            #print(tot_feats.shape)
+            #raise Exception
+
+            # normalize to zero-mean/unit-variance
+            norm_feats = (tot_feats - np.mean(tot_feats))/np.std(tot_feats)
+
+            c['features'] = norm_feats 
             c['startFrame'] += ground
             c['num_samps'] = self.calc_num_samps(c)
             clids.append(clid)
@@ -369,7 +400,7 @@ class WindowDataset(torch.utils.data.Dataset):
                 .format(zoh_cnt, fail_cnts[0], fail_cnts[1], total))
 
         # return the feature size expected to be the input of a torch.nn layer using the features
-        return 4
+        return tot_feats.shape[-1]
 
 
     def clone_missing(self, clip_data, ground):
@@ -611,12 +642,12 @@ class FusionModel(torch.nn.Module):
         except:
             print("ERROR: forward() has failed!")
 
-            print("\n--- RAW DATA ---")
-            for vol in data_in:
-                print(vol)
-            for f in feats_in:
-                print(f)
-            print("----------------")
+            #print("\n--- RAW DATA ---")
+            #for vol in data_in:
+            #    print(vol)
+            #for f in feats_in:
+            #    print(f)
+            #print("----------------")
 
             print("\nInput shapes:")
             print("Core volumes:")
@@ -625,6 +656,11 @@ class FusionModel(torch.nn.Module):
             print("\nPose features:")
             for f in feats_in:
                 print(f.shape)
+
+            for name, param in self.named_parameters():
+                if param.requires_grad == True:
+                    print("{} avg param vals: {}" \
+                            .format(name, torch.mean(param.data)))
 
             raise Exception
 
@@ -793,7 +829,7 @@ def get_weighted_sampler(split_info, dataset, replacement=True):
     return dl_sampler
 
 
-def blend_clip_idcs(split_info, split_idx, class_weighted=True, val_ratio=0.05):
+def blend_clip_idcs(split_info, split_idx, class_weighted=True, val_ratio=0.2):
     """
     Used to change the leave-one-out logic.
     The point is to take the given train/test clip indices
@@ -979,8 +1015,26 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                         loss = criterion(outs, lab)
 
                         if phase == 'train':
-                            loss.backward()
-                            optimizer.step()
+                            try:
+                                loss.backward()
+                            except:
+                                print("Backward raw failure")
+                                for name, param in model.named_parameters():
+                                    if param.requires_grad == True:
+                                        print("{} avg weight vals: {}" \
+                                                .format(name, \
+                                                torch.mean(param.data)))
+                                raise Exception
+                            try:
+                                optimizer.step()
+                            except:
+                                print("Optimizer step failure")
+                                for name, param in model.named_parameters():
+                                    if param.requires_grad == True:
+                                        print("{} avg weight vals: {}" \
+                                                .format(name, \
+                                                torch.mean(param.data)))
+                                raise Exception
                             #print('Backward training step DONE')
 
                         running_loss += loss.item()

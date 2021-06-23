@@ -668,7 +668,7 @@ def debug_zone(ds_dict, split_info, device):
     while (True):
         ll = list(dl_sampler)
         ss = set(ll)
-        if 5 in ss:
+        if s in ss:
             print(cnt)
             #print(ll)
             break
@@ -786,13 +786,14 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, data_transforms[mode]) \
             for mode in ['train', 'test']}
 
-    debug_zone(ds_dict, split_info, device)
-    dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
+    #debug_zone(ds_dict, split_info, device)
+    #dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
     # TODO: should there be two samplers or one?
 
     dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
             batch_size=train_params['batch_size'], \
-            sampler=dl_samplers[x], num_workers=4) \
+            shuffle=True, num_workers=4) \
+            #sampler=dl_samplers[x], num_workers=4) \
             for x in ['train', 'test']}
 
     accs = []
