@@ -25,7 +25,7 @@ def path_update(old_path, frag_len, new_base):
             clean_base, os.sep.join(old_frags[-frag_len:]))
 
 
-def rebase_paths(data, idxs, frag_len, new_bases):
+def rebase_paths(data, idxs, frag_len, new_bases, uidx):
     """
     Wrapper function, rebasing multiple paths existing
     in the input data according to the specifications.
@@ -49,6 +49,22 @@ def rebase_paths(data, idxs, frag_len, new_bases):
                 base += 1
             else:   # otherwise pass through
                 new_data[-1].append(elem)
+    
+    # unique-ify if necessary
+    if uidx is not None:
+        so_far = dict()
+        for n, elem in enumerate(new_data):
+            if elem[uidx] in so_far.keys():
+                so_far[elem[uidx]] += 1
+            else:
+                so_far[elem[uidx]] = 0
+            
+            new_data[n][uidx] += '_'+str(so_far[elem[uidx]])
+
+    subj = {elem[0 if uidx is None else uidx] for elem in new_data}
+    print("Subjects encountered:")
+    print(sorted(list(subj)))
+
     return new_data
 
 def parse_file(file_name, delim=None):
@@ -84,6 +100,7 @@ def main(args):
     idxs = args.idxs
     frag_len = args.frag_len
     new_bases = args.new_bases
+    uidx = args.uid_field
 
     # Just in case everything is actually in the same directory
     if (len(new_bases) == 1 and len(idxs) > 1):
@@ -91,7 +108,7 @@ def main(args):
 
     # Core operations
     data_raw = parse_file(file_in, delim=delim)
-    data_new = rebase_paths(data_raw, idxs, frag_len, new_bases)
+    data_new = rebase_paths(data_raw, idxs, frag_len, new_bases, uidx)
     print_to_file(data_new, file_out, delim)
 
 
@@ -105,6 +122,7 @@ if __name__=='__main__':
     parser.add_argument('--delim', '-d', help='delimiter expression (if a whitespace character leave empty)')
     parser.add_argument('--idxs', '-i', type=int, nargs='+', default=[1, 2], help='indices where the paths to change are (default: [1 2])')
     parser.add_argument('--frag_len', '-f', type=int, default=1, help='how many elements of the path should be preserved (default: 1, just the filename)')
+    parser.add_argument('--uid_field', '-u', type=int, help='an index to unique-ify in case there are repetitions')
     parser.add_argument('new_bases', nargs='+', help='where the new base directories are going to be (if only one input is given here it will be broadcast to cover all target indices)')
     
     args = parser.parse_args()

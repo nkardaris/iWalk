@@ -1,6 +1,6 @@
 ### This is a list of parameters that are supposed to be read from a YAML file in this part of the system.
 
-basename: 'resnet_test_1'
+basename: 'resnet_nap_ts_15_12-0'
 
 paths:
     root: /home/gasm/iWalk
@@ -15,20 +15,20 @@ reuse:
 features:
     path: /home/gasm/Documents/nuketown/features
 dataset:
-  name: 'db_resnet_test_1'
-  #vocabulary: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
-  vocabulary: ['ComeCloser','WantStandUp','WantSitDown','Stop','End']
-  #vocabulary_full: ['ComeCloser','WantStandUp','WantSitDown','Stop','End']
-  vocabulary_full: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
-  background_model: True
-  files_list: /home/iasmanis/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/iwalk_list_body3d_norm_cadcam.txt
-  #files_list: /home/nikos/code/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/iwalk_list_body3d_norm_rodos.txt
-  subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
-  extracted_frames_path: /gpu-data/gasm/iwalk/frames_folder/
-  #training: ['norm6', 'norm7', 'norm8', 'norm9']
-  training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
-  testing: ['norm6']   # get everyone for final train/test
-  #testing: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
+    name: 'db_resnet_nap_ts_12-0'
+    #vocabulary: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
+    vocabulary: ['ComeCloser','WantStandUp','WantSitDown','Stop','End']
+    #vocabulary_full: ['ComeCloser','WantStandUp','WantSitDown','Stop','End']
+    vocabulary_full: ['Sitted','StandUpPrep','StandUp','SitDown','Walking','Standing-still','HandCross','HandCrossTurn','HandOpenTurnSitted','HandOpenSitted','WeightMoves','StepsLow','StepsHigh','TurnStanding','ComeCloser','WantStandUp','WantSitDown','Stop','End']
+    background_model: False
+    files_list: /home/iasmanis/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/norm_and_par_list.txt
+    #files_list: /home/nikos/code/iWalk/lstm_stuff/building_interfaces_multimodal_interaction/gesture_training/python_code/iwalk_list_body3d_norm_rodos.txt
+    subjects: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20', 'par10_0', 'par10_1', 'par11_0', 'par11_1', 'par12_0', 'par12_1', 'par13_0', 'par13_1', 'par1_0', 'par1_1', 'par1_2', 'par2_0', 'par2_1', 'par3_0', 'par3_1', 'par4_0', 'par4_1', 'par5_0', 'par5_1', 'par5_2', 'par6_0', 'par6_1', 'par7_0', 'par7_1', 'par8_0', 'par8_1', 'par9_0', 'par9_1', 'par9_2']
+    extracted_frames_path: /gpu-data/gasm/iwalk/frames_folder/
+    #training: ['norm6', 'norm7', 'norm8', 'norm9']
+    training: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20', 'par10_0', 'par10_1', 'par11_0', 'par11_1', 'par12_1', 'par13_0', 'par13_1', 'par1_0', 'par1_1', 'par1_2', 'par2_0', 'par2_1', 'par3_0', 'par3_1', 'par4_0', 'par4_1', 'par5_0', 'par5_1', 'par5_2', 'par6_0', 'par6_1', 'par7_0', 'par7_1', 'par8_0', 'par8_1', 'par9_0', 'par9_1', 'par9_2']
+    testing: ['par12_0', 'norm15']   # get everyone for final train/test
+    #testing: ['norm1', 'norm2', 'norm3', 'norm4', 'norm5', 'norm6', 'norm7', 'norm8', 'norm9', 'norm10', 'norm11', 'norm12', 'norm13', 'norm14', 'norm15', 'norm16', 'norm17', 'norm18', 'norm19', 'norm20']
 
 ## states
 # 0: nothing has been done
