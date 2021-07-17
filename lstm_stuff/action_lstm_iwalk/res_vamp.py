@@ -18,6 +18,8 @@ import pickle
 import argparse
 from skimage import io
 
+from collections import OrderedDict
+
 # local import
 import tools
 
@@ -31,87 +33,6 @@ print("--- VERIFICATION DONE ---")
 """
 Helper Functions
 """
-def train_model(model, dataloaders, criterion, optimizer, num_epochs=25, is_inception=False):
-    since = time.time()
-
-    val_acc_history = []
-
-    best_model_wts = copy.deepcopy(model.state_dict())
-    best_acc = 0.0
-
-    for epoch in tqdm.tqdm(range(num_epochs)):
-        #print('Epoch {}/{}'.format(epoch, num_epochs - 1))
-        #print('-' * 10)
-
-        # Each epoch has a training and validation phase
-        for phase in ['train', 'val']:
-            if phase == 'train':
-                model.train()  # Set model to training mode
-            else:
-                model.eval()   # Set model to evaluate mode
-
-            running_loss = 0.0
-            running_corrects = 0
-
-            # Iterate over data.
-            for inputs, labels in dataloaders[phase]:
-                inputs = inputs.to(device)
-                labels = labels.to(device)
-
-                # zero the parameter gradients
-                optimizer.zero_grad()
-
-                # forward
-                # track history if only in train
-                with torch.set_grad_enabled(phase == 'train'):
-                    # Get model outputs and calculate loss
-                    # Special case for inception because in training it has an auxiliary output. In train
-                    #   mode we calculate the loss by summing the final output and the auxiliary output
-                    #   but in testing we only consider the final output.
-                    if is_inception and phase == 'train':
-                        # From https://discuss.pytorch.org/t/how-to-optimize-inception-model-with-auxiliary-classifiers/7958
-                        outputs, aux_outputs = model(inputs)
-                        loss1 = criterion(outputs, labels)
-                        loss2 = criterion(aux_outputs, labels)
-                        loss = loss1 + 0.4*loss2
-                    else:
-                        outputs = model(inputs)
-                        loss = criterion(outputs, labels)
-
-                    _, preds = torch.max(outputs, 1)
-
-                    # backward + optimize only if in training phase
-                    if phase == 'train':
-                        loss.backward()
-                        optimizer.step()
-
-                # statistics
-                running_loss += loss.item() * inputs.size(0)
-                running_corrects += torch.sum(preds == labels.data)
-
-            epoch_loss = running_loss / len(dataloaders[phase].dataset)
-            epoch_acc = running_corrects.double() / len(dataloaders[phase].dataset)
-
-            print('{} Loss: {:.4f} Acc: {:.4f}'.format(phase, epoch_loss, epoch_acc))
-
-            # deep copy the model
-            if phase == 'val' and epoch_acc > best_acc:
-                best_acc = epoch_acc
-                best_model_wts = copy.deepcopy(model.state_dict())
-            if phase == 'val':
-                val_acc_history.append(epoch_acc)
-
-        print()
-
-    time_elapsed = time.time() - since
-    print('Training complete in {:.0f}m {:.0f}s'.format(time_elapsed // 60, time_elapsed % 60))
-    print('Best val Acc: {:4f}'.format(best_acc))
-
-    # load best model weights
-    model.load_state_dict(best_model_wts)
-    return model, val_acc_history
-
-
 def set_parameter_requires_grad(model, feature_extracting):
     """
     Disables gradients for frozen layers
@@ -193,254 +114,6 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
 
     return model_ft, input_size
 
-
-
-def train_main():
-
-    """
-    Setting up parameters
-    """
-
-    # Choose the dumpfile
-    statfile = 'statfile.pkl'
-
-    # Choose which GPU to run on
-    device_id = 3
-
-    # Top level data directory. Here we assume the format of the directory conforms
-    #   to the ImageFolder structure
-    data_dir = "../data/hymenoptera_data"
-
-    # Models to choose from [resnet, alexnet, vgg, squeezenet, densenet, inception]
-    model_name = "resnet"
-
-    # Number of classes in the dataset
-    num_classes = 2
-
-    # Batch size for training (change depending on how much memory you have)
-    batch_size = 8
-
-    # Number of epochs to train for
-    num_epochs = 15
-
-    # Flag for feature extracting. When False, we finetune the whole model,
-    #   when True we only update the reshaped layer params
-    feature_extract = True
-
-    # Initialize the model for this run
-    model_ft, input_size = initialize_model(model_name, num_classes, feature_extract, use_pretrained=True)
-
-    # Print the model we just instantiated
-    print(model_ft)
-
-
-    """
-    Load and preprocess data
-    """
-
-    # Data augmentation and normalization for training
-    # Just normalization for validation
-    data_transforms = {
-        'train': transforms.Compose([
-            transforms.RandomResizedCrop(input_size),
-            transforms.RandomHorizontalFlip(),
-            transforms.ToTensor(),
-            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-        ]),
-        'val': transforms.Compose([
-            transforms.Resize(input_size),
-            transforms.CenterCrop(input_size),
-            transforms.ToTensor(),
-            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-        ]),
-    }
-
-    print("Initializing Datasets and Dataloaders...")
-
-    # Create training and validation datasets
-    image_datasets = {x: datasets.ImageFolder(os.path.join(data_dir, x), data_transforms[x]) for x in ['train', 'val']}
-    # Create training and validation dataloaders
-    dataloaders_dict = {x: torch.utils.data.DataLoader(image_datasets[x], batch_size=batch_size, shuffle=True, num_workers=4) for x in ['train', 'val']}
-
-    # Detect if we have a GPU available
-    device = torch.device("cuda:{}".format(device_id) if torch.cuda.is_available() else "cpu")
-
-
-    """
-    Set up the model and optimizer
-    """
-
-    # Send the model to GPU
-    model_ft = model_ft.to(device)
-
-    # Gather the parameters to be optimized/updated in this run. If we are
-    #  finetuning we will be updating all parameters. However, if we are
-    #  doing feature extract method, we will only update the parameters
-    #  that we have just initialized, i.e. the parameters with requires_grad
-    #  is True.
-    params_to_update = model_ft.parameters()
-    print("Params to learn:")
-    if feature_extract:
-        params_to_update = []
-        for name,param in model_ft.named_parameters():
-            if param.requires_grad == True:
-                params_to_update.append(param)
-                print("\t",name)
-    else:
-        for name,param in model_ft.named_parameters():
-            if param.requires_grad == True:
-                print("\t",name)
-
-    # Observe that all parameters are being optimized
-    optimizer_ft = optim.SGD(params_to_update, lr=0.001, momentum=0.9)
-
-
-    """
-    Set up the criterion and execute the evaluation
-    """
-    # Setup the loss fxn
-    criterion = nn.CrossEntropyLoss()
-
-    # Train and evaluate
-    model_ft, hist = train_model(model_ft, dataloaders_dict, criterion, optimizer_ft, num_epochs=num_epochs, is_inception=(model_name=="inception"))
-
-    with open(statfile, 'wb') as fdump:
-        pickle.dump({ \
-            'model_ft': model_ft, \
-            'hist': hist}, \
-        fdump)
-
-##################################################################################
-
-def model_inference(model, video_cap, input_size, num_frame_skip=0, num_frames_proc=None):
-    """
-    Use the forward pass of the given model on an OpenCV video capture object,
-    processing a total number of num_frames_proc (None = all until video runs out),
-    and optionally also skipping frames if necessary.
-
-    Returns statistics for processing time.
-    """
-
-    # A helpful function to check frame limits
-    def frame_lim_flag(cnt, lim):
-        if not lim:
-            return True
-        else:
-            return cnt < lim
-
-    # TODO implement this if it becomes necessary
-    if num_frame_skip > 0:
-        raise NotImplementedError
-    
-    # Set the model to evaluation mode
-    model.eval()
-
-    # Read the first frame
-    ret, frame = video_cap.read()
-    infer_times = []
-
-    # Loop over the video frames
-    while frame_lim_flag(len(infer_times), num_frames_proc):
-	
-        # apparently necessary for torchvision models
-        tfs = transforms.Compose([ \
-                transforms.ToPILImage(), \
-                transforms.Resize(input_size), \
-                transforms.ToTensor(), \
-                transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])])
-
-        # WARNING: tensor shape is BATCH_SZ * CHANNELS * HEIGHT * WIDTH,
-        # so here we need BATCH_SZ = 1 and therefore a leading 4th dimension
-        data_in = tfs(frame).unsqueeze(0)
-
-        #print("--- DEBUG INPUT DATA ---")
-        #print(type(data_in))
-        #print(data_in.shape)
-        #print("------------------------")
-
-        # time model inference
-        t1 = time.time()
-        output = model(data_in)
-        infer_times.append(time.time() - t1)
-        
-        # get next frame; in we're done, break the loop
-        ret, frame = video_cap.read()
-        if not ret:
-            break
-
-    print("Video inference complete, went through {} frames in {} seconds." \
-            .format(len(infer_times), np.sum(infer_times)))
-    print("AVG / STD: {} / {}".format(np.mean(infer_times), np.std(infer_times)))
-    
-    return np.array(infer_times)
-
-def read_video(video_file):
-    """
-    Read a video file from disk, returning cv2 video capture object.
-    WARNING: the capture needs to be .release()'d in every possible
-    code execution path.
-    """
-    cap = cv2.VideoCapture(video_file)
-
-    if not cap.isOpened():
-        print('Error opening video stream: {}' \
-                .format(video_file))
-        cap.release()
-        raise IOError
-
-    print('Opened video capture, total frames: {}' \
-            .format(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
-
-    return cap
-
-
-
-def infer_main():
-    # Choose the dumpfile
-    statfile = 'statfile_infer.pkl'
-
-    # Choose which GPU to run on
-    device_id = 3
-
-    # Top level data directory. Here we assume the format of the directory conforms
-    #   to the ImageFolder structure
-    data_dir = "../../flow_iwalk/"
-    test_video = "test_video.mp4"
-
-    # Models to choose from [resnet, alexnet, vgg, squeezenet, densenet, inception]
-    model_name = "resnet"
-
-    # Number of classes in the dataset
-    num_classes = 2
-
-    # Batch size for training (change depending on how much memory you have)
-    batch_size = 8
-
-    # Number of epochs to train for
-    num_epochs = 15
-
-    # Flag for feature extracting. When False, we finetune the whole model,
-    #   when True we only update the reshaped layer params
-    feature_extract = True
-
-    # Initialize the model for this run
-    model_ft, input_size = initialize_model(model_name, num_classes, feature_extract, use_pretrained=True)
-
-    # Print the model we just instantiated
-    print(model_ft)
-
-    # define how many inference sample frames from the videocap we'll use
-    num_frames = 1e2
-
-    cap = read_video(os.path.join(data_dir, test_video))
-
-    try:
-        stats = model_inference(model_ft, cap, input_size, num_frames_proc=num_frames)
-    finally:
-        cap.release()
-    
-
-#######################################################
 
 # Classes
 
@@ -756,9 +429,11 @@ class ActionDataset(torch.utils.data.Dataset):
         if self.transform:
             img = self.transform(img)
 
+        # local frame offset
+        lfo = int(frame - self.params['clips'][clip]['startFrame'] - 1)
         feat = torch.from_numpy(
                 np.expand_dims(
-                    self.params['clips'][clip]['features'][frame,:].squeeze(),
+                    self.params['clips'][clip]['features'][lfo,:].squeeze(),
                     axis=0)).float()
 
         sample = {'frame': img, 'label': self.params['clips'][clip]['class_label'], 'features': feat, 'dbg': (clip, frame)}
@@ -1017,11 +692,11 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
                 .format(len(train_samps), len(test_samps)))
 
         ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, \
-            train_params['winlen'], train_params['wingap'], data_transforms['test'], train_params['restriction']) \
+            data_transforms[mode]) \
             for mode in ['train', 'test']}
     else:
-        ds_dict = {mode: WindowDataset(train_params['split_idx'], split_info, mode, \
-            train_params['winlen'], train_params['wingap'], data_transforms['test'], train_params['restriction']) \
+        ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, \
+            data_transforms[mode]) \
             for mode in ['train', 'test']}
 
     print(model)
@@ -1197,12 +872,16 @@ def main(args):
     train_params = {
             'split_idx': args.split_idx,
             'batch_size': args.batch_size,
-            'num_epochs': args.num_epochs
+            'num_epochs': args.num_epochs,
+            'blend_sets': args.blend_sets,
+            'use_sampler': not args.no_sampler_balancing
             }
 
     split_info = {}
     with open(args.db_params_path, 'rb') as fload:
         split_info = pickle.load(fload)
+        if args.new_csv_root is not None:
+            split_info['new_csv_root'] = args.new_csv_root
 
     if not args.output_path:
         args.output_path = args.model_name
@@ -1214,9 +893,6 @@ def main(args):
 
 
 if __name__=='__main__':
-    #train_main()
-    #infer_main()
-
     parser = argparse.ArgumentParser(description="""
     This script trains a torchvision model and saves the weights to disk.
     """)
@@ -1227,15 +903,20 @@ if __name__=='__main__':
     parser.add_argument('device_id', type=int, help='the GPU device on which to run')
     parser.add_argument('num_epochs', type=int, help='the number of epochs to train for')
 
-    parser.add_argument('--feature_extract', '-e', action='store_true', help='set this switch to fine-tune all layers')
+    parser.add_argument('--feature_extract', '-e', action='store_false', help='set this switch to fine-tune all layers')
+    parser.add_argument('--blend_sets', '-s', action='store_true', help='set to use dataset blending instead of default leave-one-out splits')
     parser.add_argument('--use_default_init', '-u', action='store_true', help='set to use default weight initialization instead of pretrained model')
     parser.add_argument('--output_path', '-o', help='optional destination directory path for the model and accuracy log')
     parser.add_argument('--split_idx', '-x', type=int, default=0, help='set the split index to train/test on [default: 0]')
     parser.add_argument('--batch_size', '-b', type=int, default=128, help='set the batch size [default: 128]')
     parser.add_argument('--learning_rate', '-l', type=float, default=1e-3, help='initial learning rate [default: 0.001]')
     parser.add_argument('--momentum', '-m', type=float, default=0.9, help='the momentum parameter for SGD [default: 0.9]')
+    parser.add_argument('--new_csv_root', '-c', help='add if the directory where the .csv feature files is different than the one in the pickle parameters')
+    parser.add_argument('--no_sampler_balancing', '-n', action='store_true', help='disable weighted sampling')
 
-    parser.set_defaults(feature_extract=False, use_default_init=False)
+
+
+    parser.set_defaults(feature_extract=True, use_default_init=False, blend_sets=False, no_sampler_balancing=False)
 
     args = parser.parse_args()
 

@@ -76,6 +76,7 @@ class WindowDataset(torch.utils.data.Dataset):
             self.wingap = wingap
         self.clip_ids = self.params['splits'][split_idx][mode+'ing']
         self.clip_lens = []
+        clids = []
         for n, i in enumerate(self.clip_ids):
             clip = self.params['clips'][i]
 
@@ -92,10 +93,11 @@ class WindowDataset(torch.utils.data.Dataset):
             clip_len = int(clip['endFrame'] - clip['startFrame'] + 1 - (self.winlen - self.wingap)) // self.wingap
             self.params['clips'][i]['num_samps'] = clip_len
             if clip_len == 0:
-                del self.clip_ids[n]
                 continue
             self.clip_lens.append(clip_len)
+            clids.append(i)
 
+        self.clip_ids = clids
         self.clip_lens[0] -= 1  # IMPORTANT DETAIL: indexing starts at 0!
         self.cs = np.cumsum(self.clip_lens)
         self.total = self.cs[-1] + 1 # side effect of above indexing fix
@@ -414,15 +416,17 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     data_transforms = {
         'train': transforms.Compose([
             transforms.ToPILImage(),
-            transforms.RandomResizedCrop(input_size),
+            #transforms.RandomResizedCrop(input_size),
+            transforms.Resize(input_size),
             transforms.RandomHorizontalFlip(),
+            transforms.RandomGrayscale(p=0.25),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
         'test': transforms.Compose([
             transforms.ToPILImage(),
             transforms.Resize(input_size),
-            transforms.CenterCrop(input_size),
+            #transforms.CenterCrop(input_size),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),

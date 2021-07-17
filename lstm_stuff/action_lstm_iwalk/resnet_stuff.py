@@ -17,17 +17,17 @@ import tqdm
 import pickle
 import argparse
 from skimage import io
+from collections import OrderedDict
 
 # local import
 import tools
+
 
 print("--- VERIFYING INSTALLATION ---")
 print("PyTorch Version: ",torch.__version__)
 print("Torchvision Version: ",torchvision.__version__)
 print("Number of GPUs available: {}".format(torch.cuda.device_count()))
 print("--- VERIFICATION DONE ---")
-
-
 
 
 """
@@ -136,7 +136,9 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
         #model_ft = models.resnet50(pretrained=use_pretrained)
         set_parameter_requires_grad(model_ft, feature_extract)
         num_ftrs = model_ft.fc.in_features
-        model_ft.fc = nn.Linear(num_ftrs, num_classes)
+        model_ft.fc = nn.Linear(num_ftrs, num_classes)  #nn.Sequential(
+                #nn.Linear(num_ftrs, num_classes),
+                #nn.ReLU())
         input_size = 224
 
     elif model_name == "alexnet":
@@ -591,6 +593,19 @@ class ActionDataset(torch.utils.data.Dataset):
         sample = {'frame': img, 'label': self.params['clips'][clid]['class_label'], 'dbg': (clid, frame)}
         return sample
 
+    def get_class_dist(self):
+        """
+        Returns a list of counts for clip class labels
+        """
+        cnts = OrderedDict()
+        for c in self.clip_ids:
+            label = self.params['clips'][c]['class_label']
+            if label in cnts.keys():
+                cnts[label] += 1
+            else:
+                cnts[label] = 0
+        return cnts
+
     def __getitem__(self, idx):
         """
         All inputs in idx are GLOBAL indices, must be converted
@@ -617,6 +632,50 @@ class ActionDataset(torch.utils.data.Dataset):
 
 
 def debug_zone(ds_dict, split_info, device):
+
+
+    for i in range(len(ds_dict['train'])):
+        sample = ds_dict['train'][i]['label']
+        if not isinstance(sample, int):
+            print("Not an integer at {}, found: {}".format(i, sample))
+            raise Exception
+        if sample == 5:
+            print("Found a 5 in {}".format(i))
+            raise Exception
+
+    print("AOK actually...")
+    raise Exception
+
+    print("--- Training dataset normalization information ---")
+    ds_sum = torch.zeros((3,1))
+    for i in range(10):
+        print("Max/min/avg:\n{} - {} - {}".format( \
+                torch.max(ds_dict['train'][i]['frame']), \
+                torch.min(ds_dict['train'][i]['frame']), \
+                torch.mean(ds_dict['train'][i]['frame'])))
+    
+    raise Exception
+
+    for i in range(len(ds_dict['train'])):
+        # ToTensor goes from PIL image to C*H*W tensor
+        # summation should occur channel-wise, so reduce dims 1,2 only
+        #ds_sum += torch.sum(torchvision.transforms.ToTensor()(ds_dict['train'][i]['frame']), dim=(1,2))
+        ds_sum += torch.sum(ds_dict['train'][i]['frame'], dim=(1,2)).unsqueeze(1) / 224 / 224
+
+    channel_mean = ds_sum / len(ds_dict['train'])
+    ds2_sum = torch.zeros((3,1))
+    for i in range(len(ds_dict['train'])):
+        # ToTensor goes from PIL image to C*H*W tensor
+        # summation should occur channel-wise, so reduce dims 1,2 only
+        #ds2_sum += torch.pow(torch.sum(torchvision.transforms.ToTensor()(ds_dict['train'][i]['frame']), dim=(1,2)) - channel_mean, 2)
+        ds2_sum += torch.pow( \
+                (torch.sum(ds_dict['train'][i]['frame'], dim=(1,2)).unsqueeze(1) - channel_mean)/224/224, 2)
+
+    channel_std = torch.pow(ds2_sum / (len(ds_dict['train'])-1), 0.5)
+
+    print("Computation concluded:\nMEAN / STDDEV\n{} / {}\n------------".format(channel_mean, channel_std))
+    raise Exception
+
     print('Training dataset')
     print(len(ds_dict['train']))
     for i in range(0, 30000, 1000):
@@ -770,24 +829,35 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     data_transforms = {
         'train': transforms.Compose([
             transforms.ToPILImage(),
-            transforms.RandomResizedCrop(input_size),
+            #transforms.RandomResizedCrop(input_size),  # original
+            #transforms.RandomAffine(degrees=10, translate=(0.25, 0.25), scale=(0.5, 1.5)),  # OPT 1: affine warp...
+            #transforms.CenterCrop(int(input_size*1.5)),  # ... and simple center crop
+            transforms.Resize(input_size),  # OPT 2: just resize
             transforms.RandomHorizontalFlip(),
+            #transforms.RandomVerticalFlip(),
+            #transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.25, hue=0.25),
+            transforms.RandomGrayscale(p=0.25),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
         'test': transforms.Compose([
             transforms.ToPILImage(),
+            #transforms.Resize(input_size),
+            #transforms.CenterCrop(int(input_size*1.5)),
             transforms.Resize(input_size),
-            transforms.CenterCrop(input_size),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
     }
     ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, data_transforms[mode]) \
             for mode in ['train', 'test']}
+    
+    print("Dataset distributions (train, test):\n{}\n{}" \
+            .format(ds_dict['train'].get_class_dist(), \
+            ds_dict['test'].get_class_dist()))
 
     #debug_zone(ds_dict, split_info, device)
-    #dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
+    dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
     # TODO: should there be two samplers or one?
 
     dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
