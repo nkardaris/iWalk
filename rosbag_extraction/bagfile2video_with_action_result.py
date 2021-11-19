@@ -9,6 +9,7 @@ import yaml
 import numpy as np
 import pickle
 from datetime import datetime as dt
+from scipy import ndimage
 
 
 def main(args):
@@ -20,8 +21,8 @@ def main(args):
                         help='video file where kinect frames will be saved')    
     parser.add_argument('--topic', '-t', default="/camera/rgb/image_color",
                             help='the ROS topic to read from')
-    parser.add_argument('--action_topic', '-t', default="/action_reco",
-                            help='the ROS topic to read from')
+    parser.add_argument('--action_topic', '-at', default="/action_reco",
+                            help='the ROS topic with the action recognition results')
     parser.add_argument('--visualize', '-v', default=0, type=int, choices=[0,1],
                         help='show video')
     parser.add_argument('--video_height', '-v_h', default='1080', type=str, help='video height')
@@ -35,6 +36,7 @@ def main(args):
     topic = args.topic
     output = args.output
     visualize = args.visualize
+    action_topic = args.action_topic
     v_h = int(args.video_height)
     v_w = int(args.video_width)
     v_fps = int(args.video_fps)
@@ -66,7 +68,7 @@ def main(args):
     image_list = [] # frame buffer
     print("Opening bagfile: " + bagfile)
     bag = rosbag.Bag(bagfile, 'r') # open bagfile
-    info_dict = yaml.load(bag._get_yaml_info())
+    info_dict = yaml.load(bag._get_yaml_info(), Loader=yaml.FullLoader)
     if ('topics' not in info_dict):
         print("No topics in '" + bagfile + "'. Check your rosbag.")
         sys.exit()
@@ -78,6 +80,9 @@ def main(args):
             sys.exit()
     timestamps = [msg[1].header.stamp.to_nsec()/1000000 for msg in bag.read_messages(topics=topic)]
     #code.interact(local=locals())
+    action_results = [msg.message.data for msg in bag.read_messages(topics=action_topic)]
+    action_results_timestamps =[msg.timestamp for msg in bag.read_messages(topics=action_topic)]
+
 
 
     print("Read Bagfile: DONE")
@@ -169,6 +174,15 @@ def main(args):
                 break
             frame_counter += 1
         cv_image = bridge.compressed_imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        # Find the closest action result
+        closest_action_res_i = min(range(len(action_results_timestamps)), key=lambda i: abs(action_results_timestamps[i]-t))
+        #print(abs(t.to_sec() - action_results_timestamps[closest_action_res_i].to_sec()))
+        if abs(t.to_sec() - action_results_timestamps[closest_action_res_i].to_sec()) < 0.1:
+            #print("OK")
+            cv_image = ndimage.rotate(cv_image, -270)
+            cv2.putText(cv_image, '%s' % action_results[closest_action_res_i], (30, 50), cv2.FONT_HERSHEY_DUPLEX,
+                        1.5, (0, 0, 255), 2, cv2.CV_AA)
+            cv_image = ndimage.rotate(cv_image, -90)
         if output:
             video_writer.write(cv_image)
         if visualize:

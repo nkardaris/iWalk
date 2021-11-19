@@ -41,7 +41,7 @@ def main(args):
             srt_filename = fileBaseName + '.srt'
             print srt_filename
             with open(srt_filename, "w") as srt_file:
-                srt_file.write("%s %s %s" % ((timestamps[0] + 10) * 1000000000, (timestamps[-1] - 10) * 1000000000, "action"))
+                srt_file.write("%s %s %s" % ((timestamps[0] + 2) * 1000000000, (timestamps[-1] - 10) * 1000000000, "action"))
 
 if __name__ == '__main__':
     main(sys.argv)

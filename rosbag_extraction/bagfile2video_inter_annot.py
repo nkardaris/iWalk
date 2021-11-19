@@ -64,7 +64,7 @@ def main(args):
     image_list = [] # frame buffer
     print("Opening bagfile: " + bagfile)
     bag = rosbag.Bag(bagfile, 'r') # open bagfile
-    info_dict = yaml.load(bag._get_yaml_info())
+    info_dict = yaml.load(bag._get_yaml_info(), Loader=yaml.FullLoader)
     if ('topics' not in info_dict):
         print("No topics in '" + bagfile + "'. Check your rosbag.")
         sys.exit()
