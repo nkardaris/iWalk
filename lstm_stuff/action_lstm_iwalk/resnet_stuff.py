@@ -17,14 +17,17 @@ import tqdm
 import pickle
 import argparse
 from skimage import io
+from collections import OrderedDict
+
+# local import
+import tools
+
 
 print("--- VERIFYING INSTALLATION ---")
 print("PyTorch Version: ",torch.__version__)
 print("Torchvision Version: ",torchvision.__version__)
 print("Number of GPUs available: {}".format(torch.cuda.device_count()))
 print("--- VERIFICATION DONE ---")
-
-
 
 
 """
@@ -133,7 +136,9 @@ def initialize_model(model_name, num_classes, feature_extract, use_pretrained=Tr
         #model_ft = models.resnet50(pretrained=use_pretrained)
         set_parameter_requires_grad(model_ft, feature_extract)
         num_ftrs = model_ft.fc.in_features
-        model_ft.fc = nn.Linear(num_ftrs, num_classes)
+        model_ft.fc = nn.Linear(num_ftrs, num_classes)  #nn.Sequential(
+                #nn.Linear(num_ftrs, num_classes),
+                #nn.ReLU())
         input_size = 224
 
     elif model_name == "alexnet":
@@ -477,6 +482,7 @@ class ActionDataset(torch.utils.data.Dataset):
         self.clip_lens[0] -= 1  # IMPORTANT DETAIL: indexing starts at 0!
         self.cs = np.cumsum(self.clip_lens)
         self.total = self.cs[-1] + 1 # side effect of above indexing fix
+        self.clip_lens[0] += 1 # restore length semantics
 
     def __len__(self):
         return self.total
@@ -533,6 +539,73 @@ class ActionDataset(torch.utils.data.Dataset):
         return res
 
 
+    def get_clip_class(self, clip):
+        """
+        Get class label for a specific clip
+        """
+        if clip > len(self.clip_lens):
+            print("Attempting to get frame indices for OOB clip {} out of {}!" \
+                    .format(clip, len(self.clip_lens)))
+            raise ValueError
+
+        clid = self.clip_ids[clip]
+        return self.params['clips'][clid]['class_label']
+
+
+#    def get_clip_frames(self, clip):
+#        """
+#        Get indices for frames of a certain clip
+#        """
+#        if clip > len(self.clip_lens):
+#            print("Attempting to get frame indices for OOB clip {} out of {}!" \
+#                    .format(clip, len(self.clip_lens)))
+#            raise ValueError
+#
+#        clid = self.clip_ids[clip]
+#        base = 0 if clip==0 else self.cs[clid-1]
+#        low = int(self.params['clips'][clid]['startFrame']) + base
+#        high = int(self.params['clips'][clid]['endFrame']) + low
+#        return list(range(low, high))
+
+    def load_img(self, clip, frame):
+        """
+        Load image from disk
+        """
+        fpath = self.params['clips'][clip]['frames'].format(frame)
+        try:
+            img = io.imread(fpath)
+            return img
+        except FileNotFoundError:
+            print(clip)
+            print(frame)
+            print(fpath)
+            raise Exception
+
+    def get_clip(self, idx):
+        clid = self.clip_ids[idx]
+        return self.params['clips'][clid]
+
+    def get_clip_frame(self, clip, frame):
+        clid = self.clip_ids[clip]
+        img = self.load_img(clid, frame)
+        if self.transform:
+            img = self.transform(img)
+        sample = {'frame': img, 'label': self.params['clips'][clid]['class_label'], 'dbg': (clid, frame)}
+        return sample
+
+    def get_class_dist(self):
+        """
+        Returns a list of counts for clip class labels
+        """
+        cnts = OrderedDict()
+        for c in self.clip_ids:
+            label = self.params['clips'][c]['class_label']
+            if label in cnts.keys():
+                cnts[label] += 1
+            else:
+                cnts[label] = 0
+        return cnts
+
     def __getitem__(self, idx):
         """
         All inputs in idx are GLOBAL indices, must be converted
@@ -545,16 +618,10 @@ class ActionDataset(torch.utils.data.Dataset):
 
         #idcs = self.idx2coords(idcs)
 
+
         clip, frame = self.idx2coords(idx)
-        fpath = self.params['clips'][clip]['frames'].format(frame)
-        try:
-            img = io.imread(fpath)
-        except FileNotFoundError:
-            print(idx)
-            print(clip)
-            print(frame)
-            print(fpath)
-            raise Exception
+
+        img = self.load_img(clip, frame)
 
         if self.transform:
             img = self.transform(img)
@@ -562,6 +629,194 @@ class ActionDataset(torch.utils.data.Dataset):
         sample = {'frame': img, 'label': self.params['clips'][clip]['class_label'], 'dbg': (clip, frame)}
 
         return sample
+
+
+def debug_zone(ds_dict, split_info, device):
+
+
+    for i in range(len(ds_dict['train'])):
+        sample = ds_dict['train'][i]['label']
+        if not isinstance(sample, int):
+            print("Not an integer at {}, found: {}".format(i, sample))
+            raise Exception
+        if sample == 5:
+            print("Found a 5 in {}".format(i))
+            raise Exception
+
+    print("AOK actually...")
+    raise Exception
+
+    print("--- Training dataset normalization information ---")
+    ds_sum = torch.zeros((3,1))
+    for i in range(10):
+        print("Max/min/avg:\n{} - {} - {}".format( \
+                torch.max(ds_dict['train'][i]['frame']), \
+                torch.min(ds_dict['train'][i]['frame']), \
+                torch.mean(ds_dict['train'][i]['frame'])))
+    
+    raise Exception
+
+    for i in range(len(ds_dict['train'])):
+        # ToTensor goes from PIL image to C*H*W tensor
+        # summation should occur channel-wise, so reduce dims 1,2 only
+        #ds_sum += torch.sum(torchvision.transforms.ToTensor()(ds_dict['train'][i]['frame']), dim=(1,2))
+        ds_sum += torch.sum(ds_dict['train'][i]['frame'], dim=(1,2)).unsqueeze(1) / 224 / 224
+
+    channel_mean = ds_sum / len(ds_dict['train'])
+    ds2_sum = torch.zeros((3,1))
+    for i in range(len(ds_dict['train'])):
+        # ToTensor goes from PIL image to C*H*W tensor
+        # summation should occur channel-wise, so reduce dims 1,2 only
+        #ds2_sum += torch.pow(torch.sum(torchvision.transforms.ToTensor()(ds_dict['train'][i]['frame']), dim=(1,2)) - channel_mean, 2)
+        ds2_sum += torch.pow( \
+                (torch.sum(ds_dict['train'][i]['frame'], dim=(1,2)).unsqueeze(1) - channel_mean)/224/224, 2)
+
+    channel_std = torch.pow(ds2_sum / (len(ds_dict['train'])-1), 0.5)
+
+    print("Computation concluded:\nMEAN / STDDEV\n{} / {}\n------------".format(channel_mean, channel_std))
+    raise Exception
+
+    print('Training dataset')
+    print(len(ds_dict['train']))
+    for i in range(0, 30000, 1000):
+        #print(ds_dict['train'][i]['frame'])
+        print(ds_dict['train'][i]['label'])
+    print('Train CS: {}'.format(ds_dict['train'].cs))
+    with open('train_cs.pkl', 'wb') as fout:
+        pickle.dump(ds_dict['train'].cs, fout)
+
+    print('-----')
+    print('Test dataset')
+    print(len(ds_dict['test']))
+    labels = [0, 0, 0, 0, 0, 0]
+    #for i in range(len(ds_dict['test'])):
+    #    #print(ds_dict['train'][i]['frame'])
+    #    tt = ds_dict['test'][i]
+    #    if i < 1000 and i > 900:
+    #        print(tt['dbg'])
+    #    labels[tt['label']] += 1
+
+    #print('Test distribution: {}'.format(labels))
+    print('Test CS: {}'.format(ds_dict['test'].cs))
+
+    print('Possible classes: {}'.format(split_info['classes']))
+
+    doi = ds_dict['test']
+
+    num_labels = len(split_info['classes'])
+    num_cnts = np.zeros(num_labels)
+    for idx in doi.clip_ids:
+        c = split_info['clips'][idx]
+        num_cnts[c['class_label']] += c['endFrame'] - c['startFrame'] + 1
+    
+    weights = 1. / num_cnts
+    print('SAMPLER Base Weights: {}'.format(weights))
+
+    weights_all = []
+    for idx in doi.clip_ids:
+        c = split_info['clips'][idx]
+        w = weights[c['class_label']]
+        for i in range(int(c['startFrame']), int(c['endFrame'])+1):
+            weights_all.append(w)
+
+    print('Dataset length: {}, weight length: {}' \
+            .format(len(doi), len(weights_all)))
+
+    dl_sampler = torch.utils.data.WeightedRandomSampler(weights_all, len(weights_all), replacement=False)
+    cnt = 0
+    while (True):
+        ll = list(dl_sampler)
+        ss = set(ll)
+        if s in ss:
+            print(cnt)
+            #print(ll)
+            break
+        cnt += 1
+
+    model = torch.load('/home/gasm/Documents/resnet.pt')
+    model.to(device)
+    dl_dbg = torch.utils.data.DataLoader(doi, batch_size=128, sampler=dl_sampler)
+    occ_cnt = np.zeros(len(split_info['classes']))
+    for i, s in enumerate(dl_dbg):
+        for l in s['label']:
+            occ_cnt[l] += 1
+        print('OCCs: {}'.format(occ_cnt))
+        outputs = model(s['frame'].to(device))
+        print(outputs)
+        _, preds = torch.max(outputs, 1)
+        print(preds)
+        print(s['label'])
+        xx = tools.conf_matrix( \
+                s['label'].cpu().detach().numpy(), \
+                preds.cpu().detach().numpy(), \
+                len(split_info['classes']))
+        print('Confusion matrix:\n{}'.format(xx))
+        if i >= 0:
+            break
+
+    print('Final OCCs: {}'.format(occ_cnt))
+
+    i = 0
+    xx = []
+    for i in range(len(doi.clip_lens)):
+        if doi.get_clip_class(i) == 5:
+            continue
+        xx.append(i)
+
+    corrects = 0
+    for i in xx:
+        preds = []
+        labels = []
+        clip = doi.get_clip(i)
+        for idx in range(int(clip['startFrame']), int(clip['endFrame'])+1):
+            s = doi.get_clip_frame(i, idx)
+            frame = s['frame']
+            label = s['label']
+
+            frame = frame.unsqueeze(dim=0).to(device)
+            output = model(frame)
+            _, pred = torch.max(output, 1)
+            pred.detach().cpu()
+            preds.append(pred.tolist()[0])
+            labels.append(label)
+        
+        tabs = np.zeros(len(split_info['classes']))
+        for p in preds:
+            tabs[p] += 1
+        pred_clip = np.argmax(tabs)
+        label_clip = labels[0]
+        if pred_clip == label_clip:
+            corrects += 1
+
+    print('Clip accuracy: {:.3f}'.format(100.0*corrects/len(xx)))
+
+    #print('Expected/Computed:\n{}\n{}' \
+    #        .format(labels, preds))
+
+    raise Exception
+
+
+def get_weighted_sampler(split_info, dataset, replacement=True):
+    '''
+    Returns a sampler object for balanced sampling in a given dataset
+    '''
+    num_labels = len(split_info['classes'])
+    num_cnts = np.zeros(num_labels)
+    for idx in dataset.clip_ids:
+        c = split_info['clips'][idx]
+        num_cnts[c['class_label']] += c['endFrame']-c['startFrame']+1
+    
+    weights = 1. / num_cnts
+    weights_all = []
+    for idx in dataset.clip_ids:
+        c = split_info['clips'][idx]
+        w = weights[c['class_label']]
+        for i in range(int(c['startFrame']), int(c['endFrame'])+1):
+            weights_all.append(w)
+
+    dl_sampler = torch.utils.data.WeightedRandomSampler(weights_all, len(weights_all), replacement=replacement)
+    return dl_sampler
+
 
 
 def training_manager(model, train_params, optimizer,  criterion, split_info, device, input_size):
@@ -574,60 +829,41 @@ def training_manager(model, train_params, optimizer,  criterion, split_info, dev
     data_transforms = {
         'train': transforms.Compose([
             transforms.ToPILImage(),
-            transforms.RandomResizedCrop(input_size),
+            #transforms.RandomResizedCrop(input_size),  # original
+            #transforms.RandomAffine(degrees=10, translate=(0.25, 0.25), scale=(0.5, 1.5)),  # OPT 1: affine warp...
+            #transforms.CenterCrop(int(input_size*1.5)),  # ... and simple center crop
+            transforms.Resize(input_size),  # OPT 2: just resize
             transforms.RandomHorizontalFlip(),
+            #transforms.RandomVerticalFlip(),
+            #transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.25, hue=0.25),
+            transforms.RandomGrayscale(p=0.25),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
         'test': transforms.Compose([
             transforms.ToPILImage(),
+            #transforms.Resize(input_size),
+            #transforms.CenterCrop(int(input_size*1.5)),
             transforms.Resize(input_size),
-            transforms.CenterCrop(input_size),
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         ]),
     }
     ds_dict = {mode: ActionDataset(train_params['split_idx'], split_info, mode, data_transforms[mode]) \
             for mode in ['train', 'test']}
+    
+    print("Dataset distributions (train, test):\n{}\n{}" \
+            .format(ds_dict['train'].get_class_dist(), \
+            ds_dict['test'].get_class_dist()))
 
-    print('Training dataset')
-    print(len(ds_dict['train']))
-    for i in range(0, 30000, 1000):
-        #print(ds_dict['train'][i]['frame'])
-        print(ds_dict['train'][i]['label'])
-    print('Train CS: {}'.format(ds_dict['train'].cs))
-    with open('train_cs.pkl', 'wb') as fout:
-        pickle.dump(ds_dict['train'].cs, fout)
-
-    #print('-----')
-    #print('Test dataset')
-    #print(len(ds_dict['test']))
-    #labels = [0, 0, 0, 0, 0, 0]
-    ##for i in range(len(ds_dict['test'])):
-    ##    #print(ds_dict['train'][i]['frame'])
-    ##    tt = ds_dict['test'][i]
-    ##    if i < 1000 and i > 900:
-    ##        print(tt['dbg'])
-    ##    labels[tt['label']] += 1
-
-    ##print('Test distribution: {}'.format(labels))
-    #print('Test CS: {}'.format(ds_dict['test'].cs))
-
-    #model = torch.load('/home/gasm/Documents/resnet.pt')
-    #model.cuda()
-    #dl_dbg = torch.utils.data.DataLoader(ds_dict['test'], batch_size=20, shuffle=True)
-    #for i, s in enumerate(dl_dbg):
-    #    outputs = model(s['frame'].to(device))
-    #    print(outputs)
-    #    _, preds = torch.max(outputs, 1)
-    #    print(preds)
-    #    print(s['label'])
-    #    break
-
-    #raise Exception
+    #debug_zone(ds_dict, split_info, device)
+    dl_samplers = {mode: get_weighted_sampler(split_info, ds_dict[mode]) for mode in ['train', 'test']}
+    # TODO: should there be two samplers or one?
 
     dl_dict = {x: torch.utils.data.DataLoader(ds_dict[x], \
-            batch_size=train_params['batch_size'], shuffle=True, num_workers=4) \
+            batch_size=train_params['batch_size'], \
+            shuffle=True, num_workers=4) \
+            #sampler=dl_samplers[x], num_workers=4) \
             for x in ['train', 'test']}
 
     accs = []
