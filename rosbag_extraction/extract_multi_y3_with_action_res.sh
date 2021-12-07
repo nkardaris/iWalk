@@ -18,8 +18,7 @@ bag_name=$BASE_PATH${i%.*}'.bag'
 topic_name='/camera_back/color/image_raw/compressed'
 video_name=$b/${i%.*}_cameraback
 #rm ${video_name}*
-#python bagfile2video_inter.py -o $video_name -v 0 -t $topic_name -v_w 848 -v_h 480 -fps 30 $bag_name $SRT_PATH
-python bagfile2video_with_action_result.py -o $video_name -v 0 -t $topic_name -v_w 848 -v_h 480 -fps 30 $bag_name $SRT_PATH
+#python bagfile2video_with_action_result.py -o $video_name -v 0 -t $topic_name -v_w 848 -v_h 480 -fps 30 $bag_name $SRT_PATH
 
 
 echo 'Extract Audio'
@@ -28,14 +27,14 @@ bag_name=$BASE_PATH${i%.*}'.bag'
 echo $bag_name
 audio_name=$b/${i%.*}_audiorecord
 audio_topic='/audiorecord'
-python rosbag2raw.py $bag_name $audio_topic $audio_name $SRT_PATH
+#python rosbag2raw.py $bag_name $audio_topic $audio_name $SRT_PATH
 
 
 
-rm $b/${i%.*}_cameraback_audio.mp4
-ffmpeg -i $b/${i%.*}_cameraback.mp4 -i $b/${i%.*}_audiorecord.wav -vcodec copy $b/${i%.*}_cameraback_audio.mp4 </dev/null
-rm $b/${i%.*}_cameraback_audio_compr.mp4
-ffmpeg -i $b/${i%.*}_cameraback_audio.mp4 -c:v libx264 -vf "transpose=2" $b/${i%.*}_cameraback_audio_compr.mp4 </dev/null
+rm $b/${i%.*}_cameraback_audio_with_action.mp4
+ffmpeg -i $b/${i%.*}_cameraback_with_action.mp4 -i $b/${i%.*}_audiorecord.wav -vcodec copy $b/${i%.*}_cameraback_audio_with_action.mp4 </dev/null
+rm $b/${i%.*}_cameraback_audio_compr_with_action.mp4
+ffmpeg -i $b/${i%.*}_cameraback_audio_with_action.mp4 -c:v libx264 -vf "transpose=2" $b/${i%.*}_cameraback_audio_compr_with_action.mp4 </dev/null
 
 exit 1
 

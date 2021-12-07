@@ -60,7 +60,7 @@ def main(args):
             if topic not in topics_in_rosbag:
                 print("No topic '" + topic + "' in rosbag '" + bagfile + "'. Available topics in this file are:")
                 print(topics_in_rosbag)
-                sys.exit()
+                del topics[topics.keys()[topics.values().index(topic)]]
 
     # Start Processing the bagfile
     start_timestamp = ros_time.from_sec(start_times[0]/1000000000)

@@ -1,7 +1,7 @@
 #!/bin/bash
 
-ROSBAG_PATH='/media/rmt1/iwalk/rosbags/'
-VIDEO_PATH='/media/rmt1/iwalk/videos/'
+ROSBAG_PATH='/media/rmt2/iwalk_y3/raw/'
+VIDEO_PATH='/media/rmt2/iwalk_y3/videos/'
 mkdir -p $VIDEO_PATH
 
 SRT_PATH='/home/nikos/code/iWalk/rosbag_extraction/dummy_srts/'
